@@ -9,10 +9,12 @@ if [[ ! -x .venv/bin/python ]]; then
     uv venv --python 3.12 .venv
 fi
 uv pip install --python .venv/bin/python torch==2.8.0 numpy==2.2.6 safetensors==0.8.0 mlx==0.33.0
-if [[ ! -f .build/models/es.safetensors || ! -f .build/models/en.safetensors ||
-      Scripts/models.py -nt .build/models/es.safetensors ]]; then
-    .venv/bin/python Scripts/models.py
-fi
+for asset in .build/models/{en,es}.{txt,safetensors}; do
+    if [[ ! -s "$asset" || Scripts/models.py -nt "$asset" ]]; then
+        .venv/bin/python Scripts/models.py
+        break
+    fi
+done
 
 swift build -c release
 cp "$(swift build -c release --show-bin-path)/SilentPrompt" "$contents/MacOS/"
