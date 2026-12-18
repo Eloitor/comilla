@@ -2,7 +2,6 @@ import SwiftUI
 
 struct Dashboard: View {
     @Bindable var state: Dictation
-    @State private var copied = false
 
     var body: some View {
         VStack(spacing: 16) {
@@ -60,9 +59,7 @@ struct Dashboard: View {
                         state.requestInsertion()
                     }
                 } else {
-                    switchRow("text.cursor", "Insert at the cursor",
-                              state.autoInsert ? "Writes to the original text field." : "Review and copy the text here.",
-                              $state.autoInsert)
+                    Label("Type in the selected field", systemImage: "text.cursor")
                 }
                 if state.shortcutConflict {
                     accessRow("keyboard", "⌘P is unavailable", "Another app uses this shortcut.", "Retry") {
@@ -111,8 +108,6 @@ struct Dashboard: View {
         .ignoresSafeArea(.container, edges: .top)
         .tint(teal)
         .sheet(isPresented: $state.editingPhrases) { PhraseEditor(state: state) }
-        .onChange(of: state.phase) { _, _ in copied = false }
-        .onChange(of: state.transcript) { _, _ in copied = false }
     }
 
     private var buttonTitle: String {
@@ -155,16 +150,11 @@ struct Dashboard: View {
                 Text(state.status).fontWeight(.semibold)
                 Spacer()
                 Button("Clear") { state.clear() }
-                Button {
-                    NSPasteboard.general.clearContents()
-                    copied = NSPasteboard.general.setString(state.transcript, forType: .string)
-                } label: {
-                    Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
+                if !state.pending.isEmpty {
+                    Button("Insert…") { state.insertPending() }
                 }
-                .disabled(state.transcript.isEmpty)
             }
-            TextEditor(text: $state.transcript)
-                .font(.system(size: 17)).scrollContentBackground(.hidden).padding(.horizontal, -4)
+            ScrollView { Text(state.transcript).font(.system(size: 17)) }
             Text("Check the words before you use them.").foregroundStyle(.secondary).font(.callout)
         }
         .padding(16).background(Color(nsColor: .textBackgroundColor))
@@ -295,7 +285,7 @@ private struct Viewfinder: View {
         }
         if state.phrases.enabled { return "Mouth one of your saved phrases." }
         if state.phase == .recording { return "Mouth one short sentence at a time." }
-        if state.shortcutEnabled && state.hasAccess && state.autoInsert { return "Click a text field, then press ⌘P." }
+        if state.shortcutEnabled && state.hasAccess { return "Click a text field, then press ⌘P." }
         return "Face the camera and mouth a short sentence."
     }
 }
@@ -323,7 +313,11 @@ struct Indicator: View {
                      : "Silent Prompt").font(.caption).foregroundStyle(mint)
             }
             Spacer()
-            if state.phase == .recording {
+            if state.phase == .waiting {
+                Button("Start") { state.toggle() }
+            } else if !state.phase.active && !state.pending.isEmpty {
+                Button("Insert") { state.insertPending() }
+            } else if state.phase == .recording {
                 Button { state.toggle() } label: {
                     Image(systemName: "stop.fill").foregroundStyle(ink)
                         .frame(width: 32, height: 32).background(mint, in: Circle())

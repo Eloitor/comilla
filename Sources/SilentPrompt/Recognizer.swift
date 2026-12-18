@@ -1,28 +1,137 @@
 import Foundation
 
-nonisolated struct Recognizer: Sendable {
-    enum Failure: Error { case noMotion, noWords, noMatch, tooLong, engine }
-    let contents: URL
+/// One model process per dictation. The camera can continue to append frames
+/// on the main actor while a read runs in the background.
+final class Recognizer {
+    nonisolated enum Failure: Error { case noMotion, noWords, noMatch, tooLong, engine }
+    private let language: Language
+    private let phrases: Phrases?
+    private let contents: URL
+    private var recording: Recording
+    private let updates = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
 
-    init(contents: URL = Bundle.main.bundleURL.appending(path: "Contents")) {
+    init(language: Language, phrases: Phrases? = nil,
+         contents: URL = Bundle.main.bundleURL.appending(path: "Contents")) {
+        self.language = language
+        self.phrases = phrases?.enabled == true ? phrases : nil
         self.contents = contents
+        recording = Recording(matchingPhrases: self.phrases != nil)
     }
 
+    func append(_ frame: MouthFrame) {
+        recording.append(frame)
+        if recording.hasUpdate { updates.continuation.yield() }
+    }
+
+    func pause() {
+        recording.endUtterance()
+        if recording.hasUpdate { updates.continuation.yield() }
+    }
+
+    func finish() {
+        pause()
+        updates.continuation.finish()
+    }
+
+    func run(onText: (String) -> Void) async throws {
+        var session: Session?
+        defer { session?.close() }
+        var words = LiveWords()
+        var receivedText = false
+        var capitalize = true
+        for await _ in updates.stream {
+            while let window = recording.next() {
+                try Task.checkCancellation()
+                guard window.frames.count <= 250 else { throw Failure.tooLong }
+                if session == nil {
+                    session = try await Session.open(contents: contents, language: language, phrases: phrases)
+                }
+                guard let session else { throw Failure.engine }
+                let line = try await session.read(window)
+                try Task.checkCancellation()
+                if !window.final && recording.hasFinal { continue }
+                let chunk: String
+                if let phrases {
+                    guard let i = Int(line), phrases.lines.indices.contains(i) else { continue }
+                    chunk = phrases.lines[i]
+                } else {
+                    let text = language.format(line, capitalize: capitalize)
+                    chunk = words.update(text, final: window.final)
+                }
+                if !chunk.isEmpty {
+                    onText(chunk)
+                    receivedText = true
+                }
+                if window.final && receivedText { capitalize = false }
+            }
+        }
+        try Task.checkCancellation()
+        guard session != nil else { throw Failure.noMotion }
+        guard receivedText else { throw phrases == nil ? Failure.noWords : Failure.noMatch }
+    }
+}
+
+/// Each read covers the utterance from its start. Write only words that
+/// agree across reads. Wait for more context before writing the last word.
+nonisolated struct LiveWords {
+    private var previous: [String] = []
+    private var written: [String] = []
+
+    mutating func update(_ text: String, final: Bool) -> String {
+        let words = text.split(separator: " ").map(String.init)
+        defer {
+            if final { self = LiveWords() }
+            else { previous = words }
+        }
+        // A stalled prediction can repeat a guess about a short clip.
+        // Wait for new words before taking it as a confirmation.
+        if !final && (words.count <= previous.count || !words.starts(with: written)) { return "" }
+        let agreed = zip(previous, words).prefix { $0 == $1 }.count
+        if !final && agreed < 2 { return "" }
+        let end = final ? words.count : min(agreed, previous.count - 1)
+        let start = boundary(in: words)
+        guard start < end else { return "" }
+        written = Array(words.prefix(end))
+        return words[start..<end].joined(separator: " ")
+    }
+
+    // A later read can add or remove words before the last word we typed.
+    // Find the closest prefix by edit distance. Never edit the user's text.
+    private func boundary(in words: [String]) -> Int {
+        if words.starts(with: written) { return written.count }
+        var costs = Array(0...words.count)
+        for word in written {
+            var next = [costs[0] + 1]
+            for (i, candidate) in words.enumerated() {
+                let replace = costs[i] + (word == candidate ? 0 : 1)
+                next.append(min(replace, costs[i + 1] + 1, next[i] + 1))
+            }
+            costs = next
+        }
+        func rank(_ i: Int) -> (Int, Int, Int) {
+            let anchored = i > 0 && words[i - 1] == written.last
+            return (costs[i], anchored ? 0 : 1, abs(i - written.count))
+        }
+        return costs.indices.min { rank($0) < rank($1) } ?? written.count
+    }
+}
+
+/// The helper accepts several windows on a private pipe. It returns one
+/// line for each window and keeps the model in memory between reads.
+private nonisolated struct Session: Sendable {
+    let process: Process
+    let writer: FileHandle
+    let reader: FileHandle
+
     @concurrent
-    func transcribe(_ recording: Recording, language: Language, phrases: Phrases? = nil) async throws -> String {
-        var segments = recording.sequences()
-        guard !segments.isEmpty else { throw Failure.noMotion }
+    static func open(contents: URL, language: Language, phrases: Phrases?) async throws -> Session {
         let model = contents.appending(path: "Resources/Models/\(language.rawValue)")
         let process = Process()
         let input = Pipe(), output = Pipe()
         process.executableURL = contents.appending(path: "MacOS/lipread")
         var header = Data()
-        if let phrases, phrases.enabled {
-            guard phrases.language == language else { throw Failure.noMatch }
-            // Treat a pause inside a phrase as part of one utterance.
-            guard segments.reduce(0, { $0 + $1.count }) <= 250 * MouthFrame.side * MouthFrame.side
-            else { throw Failure.tooLong }
-            segments = [Data(segments.joined())]
+        if let phrases {
+            guard phrases.language == language else { throw Recognizer.Failure.noMatch }
             header = try phrases.header(vocabulary: model.appendingPathExtension("txt"))
         }
         process.arguments = header.isEmpty ? [model.path] : [model.path, "--phrases"]
@@ -32,43 +141,40 @@ nonisolated struct Recognizer: Sendable {
         _ = fcntl(writer.fileDescriptor, F_SETNOSIGPIPE, 1)
         try Task.checkCancellation()
         try process.run()
-        let timeout = DispatchWorkItem { if process.isRunning { process.terminate() } }
-        DispatchQueue.global().asyncAfter(deadline: .now() + Double(segments.count) * 20 + 15, execute: timeout)
-        defer {
-            timeout.cancel()
-            try? writer.close()
-            if process.isRunning { process.terminate() }
-        }
-
-        return try await withTaskCancellationHandler {
-            var words = [String]()
+        let session = Session(process: process, writer: writer, reader: output.fileHandleForReading)
+        do {
             if !header.isEmpty { try writer.write(contentsOf: header) }
-            for segment in segments {
-                try Task.checkCancellation()
-                var count = UInt32(segment.count / (MouthFrame.side * MouthFrame.side)).littleEndian
-                try writer.write(contentsOf: withUnsafeBytes(of: &count) { Data($0) })
-                try writer.write(contentsOf: segment)
-                var line = Data()
-                while line.last != 10 {
-                    let bytes = output.fileHandleForReading.availableData
-                    guard !bytes.isEmpty, line.count < 65536 else { throw Failure.engine }
-                    line.append(bytes)
-                }
-                words.append(String(decoding: line, as: UTF8.self))
+            return session
+        } catch {
+            session.close()
+            throw error
+        }
+    }
+
+    @concurrent
+    func read(_ window: Recording.Window) async throws -> String {
+        let timeout = DispatchWorkItem { if process.isRunning { process.terminate() } }
+        DispatchQueue.global().asyncAfter(deadline: .now() + 20, execute: timeout)
+        defer { timeout.cancel() }
+        return try await withTaskCancellationHandler {
+            try Task.checkCancellation()
+            var count = UInt32(window.frames.count).littleEndian
+            try writer.write(contentsOf: withUnsafeBytes(of: &count) { Data($0) })
+            try writer.write(contentsOf: window.pixels)
+            var line = Data()
+            while line.last != 10 {
+                let bytes = reader.availableData
+                guard !bytes.isEmpty, line.count < 65536 else { throw Recognizer.Failure.engine }
+                line.append(bytes)
             }
-            try writer.close()
-            process.waitUntilExit()
-            guard process.terminationStatus == 0 else { throw Failure.engine }
-            if let phrases, phrases.enabled {
-                guard let line = words.first, let i = Int(line.trimmingCharacters(in: .newlines)),
-                      phrases.lines.indices.contains(i) else { throw Failure.noMatch }
-                return phrases.lines[i]
-            }
-            let text = language.format(words.joined(separator: " "))
-            guard !text.isEmpty else { throw Failure.noWords }
-            return text
+            return String(decoding: line.dropLast(), as: UTF8.self)
         } onCancel: {
             if process.isRunning { process.terminate() }
         }
+    }
+
+    func close() {
+        try? writer.close()
+        if process.isRunning { process.terminate() }
     }
 }

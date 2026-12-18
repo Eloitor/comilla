@@ -137,30 +137,38 @@ private nonisolated let checkModels = ProcessInfo.processInfo.environment["SILEN
 
 @Suite(.serialized, .enabled(if: checkModels))
 struct RecognitionTests {
-    private let recognizer = Recognizer(contents: build.appending(path: "Silent Prompt.app/Contents"))
+    private let contents = build.appending(path: "Silent Prompt.app/Contents")
 
-    private func transcribe(_ language: Language, phrases: Phrases? = nil) async throws -> String {
+    @MainActor private func transcribe(_ language: Language, phrases: Phrases? = nil, live: Bool = false) async throws -> String {
         let clip = build.appending(path: "fixtures/\(language.rawValue).mp4")
         let audio = try await AVURLAsset(url: clip).loadTracks(withMediaType: .audio)
         #expect(audio.isEmpty)
         let tracker = MouthTracker()
-        var recording = Recording()
-        for (buffer, time) in try await decode(clip) {
-            if let frame = tracker.frame(buffer, time: time) { recording.append(frame) }
+        let recognizer = Recognizer(language: language, phrases: phrases, contents: contents)
+        var chunks = [String]()
+        let reader = Task { try await recognizer.run { chunks.append($0) } }
+        defer { reader.cancel() }
+        let frames = try await decode(clip)
+        let start = ContinuousClock.now
+        for (buffer, time) in frames {
+            if live { try await Task.sleep(until: start.advanced(by: .seconds(time)), clock: .continuous) }
+            if let frame = tracker.frame(buffer, time: time) { recognizer.append(frame) }
         }
-        let text = try await recognizer.transcribe(recording, language: language, phrases: phrases)
-        print("\(language.title) clip → \(text)")
-        return text
+        if live { #expect(chunks.count >= 2) }
+        recognizer.finish()
+        try await reader.value
+        print("\(language.title) clip → \(chunks.joined(separator: " / "))")
+        return chunks.joined(separator: " ")
     }
 
     @Test func englishVideo() async throws {
-        let text = try await transcribe(.english).lowercased()
+        let text = try await transcribe(.english, live: true).lowercased()
         #expect(text.contains("part of the paradise papers"))
         #expect(text.contains("this weekend"))
     }
 
     @Test func spanishVideo() async throws {
-        let text = try await transcribe(.spanish).lowercased()
+        let text = try await transcribe(.spanish, live: true).lowercased()
         #expect(text.contains("español"))
         #expect(text.contains("honduras"))
     }

@@ -29,6 +29,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         state.refreshAccess()
         state.changed = { [weak self] in self?.updateStatus() }
         state.openWindow = { [weak self] in self?.showWindow() }
+        state.chooseField = { [weak self] in
+            self?.window.orderOut(nil)
+            NSApp.deactivate()
+            self?.updateStatus()
+        }
         window.delegate = self
         window.isReleasedWhenClosed = false
         window.titleVisibility = .hidden
@@ -106,7 +111,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             hud.setFrameOrigin(NSPoint(x: frame.midX - hud.frame.width / 2, y: frame.minY + 28))
         }
         hud.orderFrontRegardless()
-        if !state.phase.active {
+        if !state.phase.active && state.phase != .waiting {
             dismissal = Task {
                 do { try await Task.sleep(for: state.phase == .inserted ? .seconds(2) : .seconds(8)) }
                 catch { return }

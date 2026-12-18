@@ -6,7 +6,7 @@ nonisolated enum Language: String, CaseIterable {
 
     var title: String { self == .english ? "English" : "Español" }
 
-    func format(_ output: String) -> String {
+    func format(_ output: String, capitalize: Bool = true) -> String {
         var words = output.split(whereSeparator: \.isWhitespace).map { $0.lowercased() }
         guard !words.isEmpty else { return "" }
         if self == .english {
@@ -15,65 +15,105 @@ nonisolated enum Language: String, CaseIterable {
             }
         }
         let text = words.joined(separator: " ")
+        guard capitalize else { return text }
         return text.prefix(1).uppercased() + text.dropFirst()
     }
 }
 
-/// Convert camera timestamps to the 25 fps input that both models expect.
+/// Resample camera frames at 25 fps. Keep completed utterances until the
+/// recognizer takes them. A partial read always uses the freshest frames.
 nonisolated struct Recording {
-    private var clips: [[MouthFrame]] = []
+    struct Window {
+        let frames: [MouthFrame]
+        let final: Bool
+
+        var pixels: Data {
+            var bytes = Data(capacity: frames.count * MouthFrame.side * MouthFrame.side)
+            for frame in frames { bytes.append(frame.pixels) }
+            return bytes
+        }
+    }
+
+    private let matchingPhrases: Bool
+    private var ready = [Window]()
+    private var frames = [MouthFrame]()
     private var previous: MouthFrame?
     private var nextTime = 0.0
+    private var lastMotion = 0
+    private var lastRead = 0
+
+    init(matchingPhrases: Bool = false) {
+        self.matchingPhrases = matchingPhrases
+    }
 
     mutating func append(_ frame: MouthFrame) {
         guard frame.time.isFinite, frame.openness.isFinite,
               frame.pixels.count == MouthFrame.side * MouthFrame.side else { return }
         defer { previous = frame }
         guard let previous, frame.time > previous.time, frame.time - previous.time < 0.32 else {
-            clips.append([frame])
+            endUtterance()
+            sample(frame)
             nextTime = frame.time + 0.04
             return
         }
         while nextTime <= frame.time + 0.0001 {
-            let nearest = nextTime - previous.time < frame.time - nextTime ? previous : frame
-            clips[clips.count - 1].append(nearest)
+            sample(nextTime - previous.time < frame.time - nextTime ? previous : frame)
             nextTime += 0.04
         }
     }
 
-    /// Keep a little context before and after each bout of motion. A stationary
-    /// face can otherwise cause the decoder to predict words from silence.
-    func sequences() -> [Data] {
-        clips.flatMap { frames -> [Data] in
-            guard frames.count >= 10 else { return [] }
-            var ranges = [Range<Int>]()
-            for i in 0...(frames.count - 6) {
-                let gaps = frames[i..<(i + 6)].map(\.openness).sorted()
-                guard gaps[4] - gaps[1] > 0.043 else { continue }
-                var start = max(0, i - 4)
-                if let last = ranges.last, last.upperBound + 5 >= start {
-                    start = last.lowerBound
-                    ranges.removeLast()
-                }
-                ranges.append(start..<min(frames.count, i + 10))
-            }
-            var result: [Data] = []
-            for range in ranges where range.count >= 10 {
-                var start = range.lowerBound
-                while start < range.upperBound {
-                    var end = range.upperBound
-                    if end - start > 250 {
-                        // Split long utterances near closed lips. Avoid a tiny final segment.
-                        let region = (start + 160)..<min(start + 250, end - 25)
-                        end = region.min { frames[$0].openness < frames[$1].openness } ?? end
-                    }
-                    var bytes = Data(capacity: (end - start) * MouthFrame.side * MouthFrame.side)
-                    for frame in frames[start..<end] { bytes.append(frame.pixels) }
-                    result.append(bytes)
-                    start = end
-                }
-            }
-            return result
+    private mutating func sample(_ frame: MouthFrame) {
+        frames.append(frame)
+        guard frames.count >= 6 else { return }
+        // Ignore one bad landmark. Smaller movements can sustain speech
+        // once it has started. Keep four frames before the first movement.
+        let gaps = frames.suffix(6).map(\.openness).sorted()
+        if gaps[4] - gaps[1] > (lastMotion == 0 ? 0.043 : 0.030) {
+            lastMotion = frames.count
         }
+        if lastMotion == 0 {
+            if frames.count >= 10 { frames.removeFirst() }
+        } else if matchingPhrases && lastMotion > 250 {
+            finish()
+        } else if frames.count - lastMotion >= (matchingPhrases ? 24 : 15) {
+            finish()
+        } else if !matchingPhrases, frames.count >= 230 {
+            // Split continuous speech near closed lips, after the last partial
+            // read. Reserve at least one second for the next window.
+            let cut = (170...205).min { frames[$0].openness < frames[$1].openness } ?? 170
+            ready.append(Window(frames: Array(frames.prefix(cut)), final: true))
+            frames.removeFirst(cut)
+            lastMotion -= cut
+            lastRead = 0
+        }
+    }
+
+    mutating func endUtterance() {
+        finish()
+        previous = nil
+    }
+
+    private mutating func finish() {
+        if lastMotion > 0, frames.count >= 10 {
+            ready.append(Window(frames: Array(frames.prefix(lastMotion + 4)), final: true))
+        }
+        frames = []
+        lastMotion = 0
+        lastRead = 0
+    }
+
+    var hasFinal: Bool { !ready.isEmpty }
+
+    var hasUpdate: Bool {
+        if hasFinal { return true }
+        return !matchingPhrases && (20...170).contains(frames.count)
+            && frames.count - lastRead >= 10 && lastMotion > lastRead + 3
+    }
+
+    mutating func next() -> Window? {
+        if !ready.isEmpty { return ready.removeFirst() }
+        guard hasUpdate else { return nil }
+        lastRead = frames.count
+        return Window(frames: frames, final: false)
     }
 }

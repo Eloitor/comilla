@@ -5,7 +5,7 @@ import Observation
 @Observable
 final class Dictation {
     enum Phase: Equatable {
-        case idle, starting, recording, reading, inserted, review, problem(String)
+        case idle, waiting, starting, recording, reading, inserted, review, problem(String)
 
         var active: Bool { self == .starting || self == .recording || self == .reading }
     }
@@ -30,10 +30,6 @@ final class Dictation {
         phrases = list
     }
 
-    var autoInsert = !UserDefaults.standard.bool(forKey: "reviewOnly") {
-        didSet { UserDefaults.standard.set(!autoInsert, forKey: "reviewOnly") }
-    }
-
     private(set) var phase = Phase.idle {
         didSet { if phase != oldValue { changed() } }
     }
@@ -43,7 +39,11 @@ final class Dictation {
     private(set) var cameraBlocked = false
     private(set) var shortcutEnabled = false
     private(set) var shortcutConflict = false
-    var transcript = ""
+    private(set) var transcript = ""
+    private(set) var pending = ""
+    private(set) var destination: String?
+    private(set) var motion = 0.0
+    var chooseField: () -> Void = {}
     var changed: () -> Void = {}
     var openWindow: () -> Void = {}
 
@@ -51,7 +51,7 @@ final class Dictation {
     @ObservationIgnored private let camera = Camera()
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private var timer: Task<Void, Never>?
-    @ObservationIgnored private var recording = Recording()
+    @ObservationIgnored private var recognizer: Recognizer?
     @ObservationIgnored private var target: TextTarget?
     @ObservationIgnored private var lastPreview = -Double.infinity
     @ObservationIgnored private var lastFrame = ContinuousClock.now
@@ -61,12 +61,17 @@ final class Dictation {
 
     var status: String {
         switch phase {
-        case .idle: "Ready to dictate"
+        case .idle: "Silent dictation"
+        case .waiting: "Choose a text field"
         case .starting: "Starting camera…"
-        case .recording: preview == nil ? "Face the camera" : "Reading lips"
-        case .reading: "Writing text…"
+        case .recording:
+            if preview == nil { "Face the camera" }
+            else if !pending.isEmpty { "Typing paused" }
+            else if let destination { "Typing in \(destination)" }
+            else { "Reading lips" }
+        case .reading: "Finishing…"
         case .inserted: "Text inserted"
-        case .review: "Text ready to copy"
+        case .review: "Ready to insert"
         case .problem(let message): message
         }
     }
@@ -102,19 +107,34 @@ final class Dictation {
         }
     }
 
+    private var externalApp: NSRunningApplication? {
+        guard let app = NSWorkspace.shared.frontmostApplication,
+              app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return nil }
+        return app
+    }
+
     private func start() {
         refreshAccess()
-        let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier
-        target = nil
-        recording = Recording()
+        let app = externalApp
+        if hasAccess && app == nil {
+            phase = .waiting
+            chooseField()
+            return
+        }
+        work?.cancel()
+        reset()
         lastPreview = -.infinity
         seconds = 0
-        transcript = ""
         phase = .starting
         work = Task { [self] in
-            if autoInsert, hasAccess, let pid, pid != ProcessInfo.processInfo.processIdentifier {
-                let field = await TextTarget.capture(in: pid)
+            if hasAccess, let app {
+                let field = await TextTarget.capture(in: app.processIdentifier)
                 guard !Task.isCancelled else { return }
+                guard let field else {
+                    phase = .waiting
+                    return
+                }
+                destination = app.localizedName ?? "text field"
                 target = field
             }
             let allowed = await AVCaptureDevice.requestAccess(for: .video)
@@ -124,14 +144,59 @@ final class Dictation {
                 cancel(with: .problem("Allow camera access"))
                 return
             }
+            let stream = Recognizer(language: language, phrases: phrases)
+            recognizer = stream
             do {
                 try await camera.start { [weak self] frame in self?.receive(frame) }
-                guard !Task.isCancelled else { return }
+                try Task.checkCancellation()
                 phase = .recording
                 watchCamera()
+                try await stream.run { self.write($0) }
+                try Task.checkCancellation()
+                recognizer = nil
+                target = nil
+                phase = pending.isEmpty ? .inserted : .review
             } catch {
-                if !Task.isCancelled { cancel(with: .problem("Camera unavailable")) }
+                guard !Task.isCancelled else { return }
+                let message = switch error {
+                case is Camera.Failure: "Camera unavailable"
+                case Recognizer.Failure.noMotion: "No lip movement"
+                case Recognizer.Failure.noWords: "No words recognized"
+                case Recognizer.Failure.noMatch: "No clear phrase match"
+                case Recognizer.Failure.tooLong: "Try a shorter phrase"
+                default: "Couldn’t read this clip"
+                }
+                cancel(with: .problem(message))
             }
+        }
+    }
+
+    private func write(_ chunk: String) {
+        transcript += (transcript.isEmpty ? "" : " ") + chunk
+        if AXIsProcessTrusted(), target?.insert(chunk) == true { return }
+        // Never follow a change of focus. Keep only the unwritten suffix for
+        // an explicit retry in the field the user selects.
+        target = nil
+        destination = nil
+        pending += (pending.isEmpty ? "" : " ") + chunk
+    }
+
+    func insertPending() {
+        guard !pending.isEmpty else { return }
+        refreshAccess()
+        guard hasAccess else { requestInsertion(); return }
+        guard let app = externalApp else { chooseField(); return }
+        work?.cancel()
+        work = Task {
+            let field = await TextTarget.capture(in: app.processIdentifier)
+            guard !Task.isCancelled, !pending.isEmpty else { return }
+            guard AXIsProcessTrusted(), field?.insert(pending) == true else {
+                phase = .problem("Choose an editable field")
+                return
+            }
+            pending = ""
+            destination = app.localizedName
+            phase = .inserted
         }
     }
 
@@ -160,13 +225,18 @@ final class Dictation {
         guard phase == .recording || phase == .starting else { return }
         lastFrame = .now
         guard let frame else {
-            if lastFace.duration(to: .now) > .milliseconds(200) { preview = nil }
+            if lastFace.duration(to: .now) > .milliseconds(320), preview != nil {
+                preview = nil
+                motion = 0
+                recognizer?.pause()
+            }
             return
         }
         lastFace = .now
-        recording.append(frame)
+        recognizer?.append(frame)
         guard frame.time - lastPreview >= 0.08,
               let source = CGDataProvider(data: frame.pixels as CFData) else { return }
+        motion = frame.openness
         lastPreview = frame.time
         preview = CGImage(
             width: MouthFrame.side, height: MouthFrame.side, bitsPerComponent: 8, bitsPerPixel: 8,
@@ -179,45 +249,35 @@ final class Dictation {
         guard phase == .recording else { return }
         timer?.cancel()
         preview = nil
+        motion = 0
         phase = .reading
-        let sample = recording
-        recording = Recording()
-        work = Task {
-            await camera.stop()
-            guard !Task.isCancelled else { return }
-            do {
-                let text = try await Recognizer().transcribe(sample, language: language, phrases: phrases)
-                try Task.checkCancellation()
-                transcript = text
-                let inserted = AXIsProcessTrusted() && target?.insert(text) == true
-                target = nil
-                phase = inserted ? .inserted : .review
-            } catch {
-                guard !Task.isCancelled else { return }
-                target = nil
-                switch error {
-                case Recognizer.Failure.noMotion: phase = .problem("No lip movement")
-                case Recognizer.Failure.noWords: phase = .problem("No words recognized")
-                case Recognizer.Failure.noMatch: phase = .problem("No clear phrase match")
-                case Recognizer.Failure.tooLong: phase = .problem("Try a shorter phrase")
-                default: phase = .problem("Couldn’t read this clip")
-                }
-            }
-        }
+        recognizer?.finish()
+        Task { await camera.stop() }
     }
 
     func cancel(with reason: Phase = .idle) {
         work?.cancel()
         timer?.cancel()
-        recording = Recording()
-        preview = nil
+        recognizer?.finish()
+        recognizer = nil
         target = nil
+        preview = nil
+        motion = 0
+        if reason == .idle { reset() }
         phase = reason
         Task { await camera.stop() }
     }
 
-    func clear() {
+    private func reset() {
         transcript = ""
+        pending = ""
+        destination = nil
+        target = nil
+    }
+
+    func clear() {
+        work?.cancel()
+        reset()
         phase = .idle
     }
 
