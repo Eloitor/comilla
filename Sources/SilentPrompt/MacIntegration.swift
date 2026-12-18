@@ -1,0 +1,352 @@
+import AppKit
+import ApplicationServices
+import Carbon.HIToolbox
+import Foundation
+
+// MARK: - Global shortcut
+
+enum ShortcutError: Error, Equatable {
+    case installHandlerFailed(OSStatus)
+    case registerFailed(OSStatus)
+}
+
+/// A global Cmd+P toggle that uses a Carbon hot key.
+///
+/// The action runs once for each key press. Holding the keys does not repeat it.
+/// While the shortcut is registered, other apps do not get Cmd+P (Print).
+/// Call `unregister()` to give Cmd+P back to the system.
+@MainActor
+final class Shortcut {
+    private var registration: HotKeyRegistration?
+
+    init() {}
+
+    var isRegistered: Bool { registration != nil }
+
+    var hotKeyID: EventHotKeyID? { registration?.hotKeyID }
+
+    /// Registers Cmd+P. A second call replaces the earlier action.
+    func register(_ action: @escaping @MainActor () -> Void) throws {
+        unregister()
+        registration = try HotKeyRegistration(
+            keyCode: UInt32(kVK_ANSI_P),
+            modifiers: UInt32(cmdKey),
+            action: action
+        )
+    }
+
+    /// Releases Cmd+P. It is safe to call this more than once.
+    func unregister() {
+        registration = nil
+    }
+}
+
+/// Owns one Carbon hot key and its event handler. Deinit releases both.
+final class HotKeyRegistration {
+    nonisolated static let signature: OSType = 0x534C_5052 // "SLPR"
+    private static var nextID: UInt32 = 1
+
+    let hotKeyID: EventHotKeyID
+    private let action: @MainActor () -> Void
+    private var isPressed = false
+    private nonisolated(unsafe) var handlerRef: EventHandlerRef?
+    private nonisolated(unsafe) var hotKeyRef: EventHotKeyRef?
+
+    init(keyCode: UInt32, modifiers: UInt32, action: @escaping @MainActor () -> Void) throws {
+        hotKeyID = EventHotKeyID(signature: Self.signature, id: Self.nextID)
+        Self.nextID &+= 1
+        self.action = action
+
+        var eventTypes = [
+            EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed)),
+            EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyReleased)),
+        ]
+        let installStatus = InstallEventHandler(
+            GetApplicationEventTarget(),
+            hotKeyEventHandler,
+            eventTypes.count,
+            &eventTypes,
+            Unmanaged.passUnretained(self).toOpaque(),
+            &handlerRef
+        )
+        guard installStatus == noErr else {
+            throw ShortcutError.installHandlerFailed(installStatus)
+        }
+
+        let registerStatus = RegisterEventHotKey(
+            keyCode,
+            modifiers,
+            hotKeyID,
+            GetApplicationEventTarget(),
+            OptionBits(0),
+            &hotKeyRef
+        )
+        guard registerStatus == noErr else {
+            // Deinit does not run when init throws, so clean up here.
+            if let handlerRef { RemoveEventHandler(handlerRef) }
+            handlerRef = nil
+            throw ShortcutError.registerFailed(registerStatus)
+        }
+    }
+
+    deinit {
+        if let hotKeyRef { UnregisterEventHotKey(hotKeyRef) }
+        if let handlerRef { RemoveEventHandler(handlerRef) }
+    }
+
+    /// Returns `noErr` when the event belongs to this hot key.
+    func handle(id: EventHotKeyID, kind: UInt32) -> OSStatus {
+        guard id.signature == hotKeyID.signature, id.id == hotKeyID.id else {
+            return OSStatus(eventNotHandledErr)
+        }
+        switch Int(kind) {
+        case kEventHotKeyPressed:
+            guard !isPressed else { return noErr }
+            isPressed = true
+            action()
+        case kEventHotKeyReleased:
+            isPressed = false
+        default:
+            return OSStatus(eventNotHandledErr)
+        }
+        return noErr
+    }
+}
+
+/// Carbon sends hot key events on the main thread through the application event target.
+private nonisolated let hotKeyEventHandler: EventHandlerUPP = { _, event, userData in
+    guard let event, let userData else { return OSStatus(eventNotHandledErr) }
+    var id = EventHotKeyID()
+    let status = GetEventParameter(
+        event,
+        EventParamName(kEventParamDirectObject),
+        EventParamType(typeEventHotKeyID),
+        nil,
+        MemoryLayout<EventHotKeyID>.size,
+        nil,
+        &id
+    )
+    guard status == noErr else { return OSStatus(eventNotHandledErr) }
+    let kind = GetEventKind(event)
+    let address = UInt(bitPattern: userData)
+    return MainActor.assumeIsolated {
+        guard let pointer = UnsafeRawPointer(bitPattern: address) else { return OSStatus(eventNotHandledErr) }
+        let registration = Unmanaged<HotKeyRegistration>.fromOpaque(pointer).takeUnretainedValue()
+        return registration.handle(id: id, kind: kind)
+    }
+}
+
+// MARK: - Text insertion
+
+/// The minimum Accessibility surface that `TextTarget` needs. Tests use a fake.
+@MainActor
+protocol TextElement: AnyObject {
+    var processID: pid_t? { get }
+    func string(_ attribute: String) -> String?
+    func range(_ attribute: String) -> CFRange?
+    func isSettable(_ attribute: String) -> Bool
+    func set(_ attribute: String, string: String) -> Bool
+    func set(_ attribute: String, range: CFRange) -> Bool
+    func isSameElement(as other: any TextElement) -> Bool
+}
+
+/// The text field that had keyboard focus when dictation started.
+///
+/// `insert(_:)` writes only into that same field. It refuses secure fields and
+/// refuses when focus moved. It never writes to the clipboard and never sends keys.
+/// The caller must check Accessibility permission and handle a `false` result.
+@MainActor
+final class TextTarget {
+    private let element: any TextElement
+    private let currentFocus: () -> (any TextElement)?
+    private let secureInputEnabled: () -> Bool
+    private let settleDelays: [TimeInterval]
+
+    init(
+        element: any TextElement,
+        currentFocus: @escaping () -> (any TextElement)?,
+        secureInputEnabled: @escaping () -> Bool = { IsSecureEventInputEnabled() },
+        settleDelays: [TimeInterval] = [0.02, 0.03, 0.05, 0.1]
+    ) {
+        self.element = element
+        self.currentFocus = currentFocus
+        self.secureInputEnabled = secureInputEnabled
+        self.settleDelays = settleDelays
+    }
+
+    /// Captures the focused editable text element. Returns nil when there is no
+    /// such element, when it is secure, or when Accessibility access is missing.
+    static func capture() -> TextTarget? {
+        capture(using: { AXTextElement.focused() })
+    }
+
+    static func capture(using focus: @escaping () -> (any TextElement)?) -> TextTarget? {
+        guard let element = focus() else { return nil }
+        let target = TextTarget(element: element, currentFocus: focus)
+        guard target.isUsable(element) else { return nil }
+        return target
+    }
+
+    /// Inserts `text` at the selection of the captured field. It replaces the
+    /// selected text, if any. Returns true only when the insertion happened.
+    func insert(_ text: String) -> Bool {
+        guard !text.isEmpty,
+              let focused = currentFocus(),
+              focused.isSameElement(as: element),
+              isUsable(element)
+        else { return false }
+
+        if element.isSettable(kAXSelectedTextAttribute) {
+            let selected = element.string(kAXSelectedTextAttribute)
+            let before = element.string(kAXValueAttribute)
+            if element.set(kAXSelectedTextAttribute, string: text) {
+                // Some apps report success and ignore the write. Check the value.
+                // Do not fall back after a reported success: a late update could
+                // insert the text twice.
+                guard let before, selected != text else { return true }
+                return waitForChange(from: before)
+            }
+        }
+        return replaceValue(with: text)
+    }
+
+    func isUsable(_ candidate: any TextElement) -> Bool {
+        guard !secureInputEnabled(), !Self.isSecure(candidate) else { return false }
+        return candidate.isSettable(kAXSelectedTextAttribute) || candidate.isSettable(kAXValueAttribute)
+    }
+
+    static func isSecure(_ element: any TextElement) -> Bool {
+        let secure = kAXSecureTextFieldSubrole as String
+        return element.string(kAXRoleAttribute) == secure || element.string(kAXSubroleAttribute) == secure
+    }
+
+    /// Fallback for fields that do not accept AXSelectedText.
+    private func replaceValue(with text: String) -> Bool {
+        guard element.isSettable(kAXValueAttribute),
+              let value = element.string(kAXValueAttribute),
+              let selection = element.range(kAXSelectedTextRangeAttribute),
+              let edit = Self.replacing(selection, in: value, with: text),
+              element.set(kAXValueAttribute, string: edit.value)
+        else { return false }
+        _ = element.set(kAXSelectedTextRangeAttribute, range: CFRange(location: edit.caret, length: 0))
+        return element.string(kAXValueAttribute) == edit.value
+    }
+
+    private func waitForChange(from before: String) -> Bool {
+        if element.string(kAXValueAttribute) != before { return true }
+        for delay in settleDelays {
+            Thread.sleep(forTimeInterval: delay)
+            if element.string(kAXValueAttribute) != before { return true }
+        }
+        return false
+    }
+
+    /// Replaces a UTF-16 range, as Accessibility reports it. Returns the new value
+    /// and the caret location after the inserted text.
+    static func replacing(_ range: CFRange, in value: String, with text: String) -> (value: String, caret: Int)? {
+        let utf16 = value.utf16
+        guard range.location >= 0, range.length >= 0, range.location + range.length <= utf16.count else {
+            return nil
+        }
+        let start = utf16.index(utf16.startIndex, offsetBy: range.location)
+        let end = utf16.index(start, offsetBy: range.length)
+        // Refuse ranges that split a character, such as half of an emoji.
+        guard let lower = start.samePosition(in: value), let upper = end.samePosition(in: value) else {
+            return nil
+        }
+        var result = value
+        result.replaceSubrange(lower..<upper, with: text)
+        return (result, range.location + text.utf16.count)
+    }
+}
+
+/// `TextElement` backed by a real `AXUIElement`.
+final class AXTextElement: TextElement {
+    let element: AXUIElement
+
+    init(_ element: AXUIElement) {
+        self.element = element
+        AXUIElementSetMessagingTimeout(element, 1.0)
+    }
+
+    /// The focused element of the frontmost app.
+    static func focused() -> AXTextElement? {
+        let systemWide = AXUIElementCreateSystemWide()
+        AXUIElementSetMessagingTimeout(systemWide, 1.0)
+        // The system-wide query can fail with kAXErrorCannotComplete. Then ask
+        // the frontmost app directly.
+        if let app = copyElement(systemWide, kAXFocusedApplicationAttribute) {
+            return focused(in: app)
+        }
+        guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return nil }
+        return focused(in: AXUIElementCreateApplication(pid))
+    }
+
+    /// The focused element inside one app.
+    static func focused(in app: AXUIElement) -> AXTextElement? {
+        AXUIElementSetMessagingTimeout(app, 1.0)
+        if let focused = copyElement(app, kAXFocusedUIElementAttribute) {
+            return AXTextElement(focused)
+        }
+        // Electron apps expose their tree only after an assistive app asks for it.
+        guard AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue) == .success,
+              let focused = copyElement(app, kAXFocusedUIElementAttribute)
+        else { return nil }
+        return AXTextElement(focused)
+    }
+
+    var processID: pid_t? {
+        var pid: pid_t = 0
+        return AXUIElementGetPid(element, &pid) == .success ? pid : nil
+    }
+
+    func string(_ attribute: String) -> String? {
+        copyValue(attribute) as? String
+    }
+
+    func range(_ attribute: String) -> CFRange? {
+        guard let value = copyValue(attribute),
+              CFGetTypeID(value) == AXValueGetTypeID()
+        else { return nil }
+        let axValue = value as! AXValue
+        var range = CFRange()
+        guard AXValueGetType(axValue) == .cfRange, AXValueGetValue(axValue, .cfRange, &range) else { return nil }
+        return range
+    }
+
+    func isSettable(_ attribute: String) -> Bool {
+        var settable = DarwinBoolean(false)
+        return AXUIElementIsAttributeSettable(element, attribute as CFString, &settable) == .success
+            && settable.boolValue
+    }
+
+    func set(_ attribute: String, string: String) -> Bool {
+        AXUIElementSetAttributeValue(element, attribute as CFString, string as CFString) == .success
+    }
+
+    func set(_ attribute: String, range: CFRange) -> Bool {
+        var range = range
+        guard let value = AXValueCreate(.cfRange, &range) else { return false }
+        return AXUIElementSetAttributeValue(element, attribute as CFString, value) == .success
+    }
+
+    func isSameElement(as other: any TextElement) -> Bool {
+        guard let other = other as? AXTextElement else { return false }
+        return processID == other.processID && CFEqual(element, other.element)
+    }
+
+    private func copyValue(_ attribute: String) -> CFTypeRef? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, attribute as CFString, &value) == .success else { return nil }
+        return value
+    }
+
+    private static func copyElement(_ parent: AXUIElement, _ attribute: String) -> AXUIElement? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(parent, attribute as CFString, &value) == .success,
+              let value,
+              CFGetTypeID(value) == AXUIElementGetTypeID()
+        else { return nil }
+        return (value as! AXUIElement)
+    }
+}
