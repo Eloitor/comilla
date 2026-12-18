@@ -183,9 +183,10 @@ final class Dictation {
         }
     }
 
-    private func write(_ chunk: String) {
+    private func write(_ chunk: String) async {
         transcript += (transcript.isEmpty ? "" : " ") + chunk
-        if AXIsProcessTrusted(), target?.insert(chunk) == true { return }
+        if AXIsProcessTrusted(), await target?.insert(chunk) == true { return }
+        guard !Task.isCancelled else { return }
         // Never follow a change of focus. Keep only the unwritten suffix for
         // an explicit retry in the field the user selects.
         target = nil
@@ -199,10 +200,12 @@ final class Dictation {
         guard hasAccess else { requestInsertion(); return }
         guard let app = externalApp else { chooseField(); return }
         work?.cancel()
+        phase = .reading
         work = Task {
             let field = await TextTarget.capture(in: app.processIdentifier)
             guard !Task.isCancelled, !pending.isEmpty else { return }
-            guard AXIsProcessTrusted(), field?.insert(pending) == true else {
+            guard AXIsProcessTrusted(), await field?.insert(pending) == true else {
+                guard !Task.isCancelled else { return }
                 phase = .problem("Choose an editable field")
                 return
             }

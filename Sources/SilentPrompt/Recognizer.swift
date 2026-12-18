@@ -33,7 +33,7 @@ final class Recognizer {
         updates.continuation.finish()
     }
 
-    func run(onDraft: (String) -> Void = { _ in }, onText: (String) -> Void) async throws {
+    func run(onDraft: (String) -> Void = { _ in }, onText: (String) async -> Void) async throws {
         var session: Session?
         defer { session?.close() }
         var words = LiveWords()
@@ -60,7 +60,7 @@ final class Recognizer {
                     onDraft(words.draft)
                 }
                 if !chunk.isEmpty {
-                    onText(chunk)
+                    await onText(chunk)
                     receivedText = true
                 }
                 if window.final && receivedText { capitalize = false }

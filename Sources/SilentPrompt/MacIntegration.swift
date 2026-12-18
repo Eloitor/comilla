@@ -169,18 +169,19 @@ final class TextTarget {
     private let element: any TextElement
     private let currentFocus: () -> (any TextElement)?
     private let secureInputEnabled: () -> Bool
-    private let settleDelays: [TimeInterval]
+    private let settleDelays: [Duration]
     /// The selection that the next insertion must find.
     private var expectedSelection: NSRange?
-    /// Set after a write that could not be confirmed. A late update from the app
-    /// could still apply it, so a further write could duplicate or misplace text.
+    // Some editors expose a caret but omit the field value.
+    private var lastTypedCharacter: Character?
+    /// Pause further writes until the editor confirms the previous one.
     private var isStopped = false
 
     init(
         element: any TextElement,
         currentFocus: @escaping () -> (any TextElement)?,
         secureInputEnabled: @escaping () -> Bool = { IsSecureEventInputEnabled() },
-        settleDelays: [TimeInterval] = [0.02, 0.03, 0.05, 0.1]
+        settleDelays: [Duration] = [.milliseconds(10), .milliseconds(20), .milliseconds(50), .milliseconds(120)]
     ) {
         self.element = element
         self.currentFocus = currentFocus
@@ -214,22 +215,24 @@ final class TextTarget {
     /// Inserts `text` at the selection of the captured field. It replaces the
     /// selected text, if any. At a caret it adds the spaces that separate words.
     /// Returns true only when the insertion happened.
-    func insert(_ transcript: String) -> Bool {
-        guard !isStopped, !transcript.isEmpty, transcript.rangeOfCharacter(from: .controlCharacters) == nil,
-              let focused = currentFocus(),
-              focused.isSameElement(as: element),
-              isUsable(element)
+    func insert(_ transcript: String) async -> Bool {
+        guard !isStopped, !transcript.isEmpty,
+              transcript.rangeOfCharacter(from: .controlCharacters) == nil, stillFocused()
         else { return false }
-        let selection = element.selectionRange
-        guard selection == expectedSelection else { return false }
-
         let before = element.string(kAXValueAttribute)
-        let text = Self.spaced(transcript, in: before, at: selection)
+        let text = Self.spaced(transcript, in: before, at: expectedSelection, after: lastTypedCharacter)
         // Do not fall back after a reported success: a late update could insert the text twice.
         if element.isSettable(kAXSelectedTextAttribute), element.set(kAXSelectedTextAttribute, string: text) {
-            return confirm(text, replacing: selection, in: before)
+            return await confirm(text, replacing: expectedSelection, in: before)
         }
-        return replaceValue(with: text)
+        guard let before, stillFocused(), element.string(kAXValueAttribute) == before else { return false }
+        return replaceValue(in: before, with: text)
+    }
+
+    private func stillFocused() -> Bool {
+        guard !Task.isCancelled, let focused = currentFocus(), focused.isSameElement(as: element),
+              isUsable(element) else { return false }
+        return element.selectionRange == expectedSelection
     }
 
     func isUsable(_ candidate: any TextElement) -> Bool {
@@ -248,11 +251,10 @@ final class TextTarget {
     }
 
     /// Fallback for fields that do not accept AXSelectedText.
-    private func replaceValue(with text: String) -> Bool {
-        guard canReplaceValue(of: element),
-              let value = element.string(kAXValueAttribute),
-              let selection = element.range(kAXSelectedTextRangeAttribute),
-              let edit = Self.replacing(selection, in: value, with: text),
+    private func replaceValue(in value: String, with text: String) -> Bool {
+        guard canReplaceValue(of: element), let selection = expectedSelection else { return false }
+        let range = CFRange(location: selection.location, length: selection.length)
+        guard let edit = Self.replacing(range, in: value, with: text),
               element.set(kAXValueAttribute, string: edit.value)
         else { return false }
         _ = element.set(kAXSelectedTextRangeAttribute, range: CFRange(location: edit.caret, length: 0))
@@ -263,6 +265,7 @@ final class TextTarget {
         }
         if element.selectionRange == caret {
             expectedSelection = caret
+            lastTypedCharacter = text.last
         } else {
             isStopped = true
         }
@@ -272,10 +275,13 @@ final class TextTarget {
     /// Waits until the field shows `text` directly before a caret. Some apps,
     /// such as web editors, apply a write a moment later. Others report success
     /// and ignore the write.
-    private func confirm(_ text: String, replacing selection: NSRange?, in before: String?) -> Bool {
+    private func confirm(_ text: String, replacing selection: NSRange?, in before: String?) async -> Bool {
+        isStopped = true
         let length = before.map { $0.utf16.count - (selection?.length ?? 0) + text.utf16.count }
-        for delay in [0] + settleDelays {
-            if delay > 0 { Thread.sleep(forTimeInterval: delay) }
+        for delay in [.zero] + settleDelays {
+            if delay > .zero {
+                do { try await Task.sleep(for: delay) } catch { return false }
+            }
             let value = element.string(kAXValueAttribute)
             guard let caret = element.selectionRange, caret.length == 0 else { continue }
             let confirmed: Bool
@@ -287,25 +293,32 @@ final class TextTarget {
             }
             if confirmed {
                 expectedSelection = caret
+                lastTypedCharacter = text.last
+                isStopped = false
                 return true
             }
         }
         // The write is not where this target expects it. Stop further writes.
-        isStopped = true
         guard let before else { return true }
         return element.string(kAXValueAttribute).map { $0 != before } ?? false
     }
 
     /// Adds a space before `chunk` after a word or punctuation, and a space after
     /// it before a word. It changes nothing when it replaces selected text.
-    static func spaced(_ chunk: String, in value: String?, at selection: NSRange?) -> String {
+    static func spaced(_ chunk: String, in value: String?, at selection: NSRange?,
+                       after lastTyped: Character? = nil) -> String {
         guard let first = chunk.first, let last = chunk.last, !first.isWhitespace,
-              let value, let selection, selection.length == 0
+              let selection, selection.length == 0, selection.location >= 0
         else { return chunk }
-        let utf16 = Array(value.utf16)
-        guard selection.location >= 0, selection.location <= utf16.count else { return chunk }
-        let previous = String(decoding: utf16[..<selection.location], as: UTF16.self).last
-        let next = String(decoding: utf16[selection.location...], as: UTF16.self).first
+        var previous = lastTyped
+        var next: Character?
+        if let value {
+            let utf16 = value.utf16
+            guard let index = utf16.index(utf16.startIndex, offsetBy: selection.location, limitedBy: utf16.endIndex),
+                  let caret = index.samePosition(in: value) else { return chunk }
+            previous = value[..<caret].last
+            next = value[caret...].first
+        }
         var text = chunk
         if let previous, previous.isLetter || previous.isNumber || ".!?,:;)]}”’»".contains(previous),
            !".!?,:;)]}”’»…".contains(first) {
