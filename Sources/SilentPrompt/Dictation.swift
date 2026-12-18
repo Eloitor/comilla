@@ -104,14 +104,19 @@ final class Dictation {
 
     private func start() {
         refreshAccess()
-        let external = NSWorkspace.shared.frontmostApplication?.processIdentifier != ProcessInfo.processInfo.processIdentifier
-        target = autoInsert && hasAccess && external ? TextTarget.capture() : nil
+        let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        target = nil
         recording = Recording()
         lastPreview = -.infinity
         seconds = 0
         transcript = ""
         phase = .starting
         work = Task { [self] in
+            if autoInsert, hasAccess, let pid, pid != ProcessInfo.processInfo.processIdentifier {
+                let field = await TextTarget.capture(in: pid)
+                guard !Task.isCancelled else { return }
+                target = field
+            }
             let allowed = await AVCaptureDevice.requestAccess(for: .video)
             guard !Task.isCancelled else { return }
             refreshAccess()

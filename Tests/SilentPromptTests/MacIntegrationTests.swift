@@ -174,11 +174,36 @@ private func makeTarget(
 
 @MainActor
 struct TextTargetTests {
+    @Test func capturesWebFieldThatAppearsAfterFirstRequest() async {
+        let field = FakeElement()
+        var requests = 0
+        let target = await TextTarget.capture {
+            requests += 1
+            return requests == 1 ? nil : field
+        }
+        #expect(target?.insert("Ready") == true)
+        #expect(field.attributes[kAXValueAttribute] == "Ready")
+    }
+
     @Test func prefersSelectedTextAndReplacesSelection() {
         let field = FakeElement(value: "Hello there", selection: CFRange(location: 6, length: 5))
         #expect(makeTarget(field).insert("world"))
         #expect(field.attributes[kAXValueAttribute] == "Hello world")
         #expect(field.writes == [kAXSelectedTextAttribute])
+    }
+
+    @Test func consecutivePhrasesHaveOneSpace() {
+        for selectedText in [true, false] {
+            let field = FakeElement()
+            if !selectedText { field.settable.remove(kAXSelectedTextAttribute) }
+            #expect(makeTarget(field).insert("Come in."))
+            #expect(makeTarget(field).insert("¿Qué tal?"))
+            #expect(field.attributes[kAXValueAttribute] == "Come in. ¿Qué tal?")
+            let spaced = FakeElement(value: "Hola ")
+            if !selectedText { spaced.settable.remove(kAXSelectedTextAttribute) }
+            #expect(makeTarget(spaced).insert("mundo"))
+            #expect(spaced.attributes[kAXValueAttribute] == "Hola mundo")
+        }
     }
 
     @Test func fallsBackToValueWhenSelectedTextIsNotSettable() {
@@ -258,6 +283,17 @@ struct TextTargetTests {
         let field = FakeElement()
         #expect(!makeTarget(field).insert(""))
         #expect(field.writes.isEmpty)
+    }
+
+    @Test func rejectsControlCharactersForBothInsertionMethods() {
+        for selectedText in [true, false] {
+            let field = FakeElement()
+            if !selectedText { field.settable.remove(kAXSelectedTextAttribute) }
+            for text in ["send\r", "send\n", "tab\t", "escape\u{1B}"] {
+                #expect(!makeTarget(field).insert(text))
+            }
+            #expect(field.writes.isEmpty)
+        }
     }
 
     @Test func replacingUsesUTF16Offsets() {
@@ -358,10 +394,13 @@ struct TextTargetAccessibilityTests {
 
         let (plain, focus) = try await Self.launch(binary, [])
         defer { plain.terminate() }
-        let target = try #require(TextTarget.capture(using: focus))
+        let target = try #require(await TextTarget.capture(using: focus))
         #expect(target.insert("world"))
         let value = focus()?.string(kAXValueAttribute)
         #expect(value == "Hello world", "got \(String(describing: value))")
+        let append = try #require(await TextTarget.capture(using: focus))
+        #expect(append.insert("¿Qué tal?"))
+        #expect(focus()?.string(kAXValueAttribute) == "Hello world ¿Qué tal?")
 
         // Move focus to the sibling field. The captured target must refuse.
         let window = try #require(Self.child(of: plain, kAXFocusedWindowAttribute))
@@ -380,6 +419,6 @@ struct TextTargetAccessibilityTests {
         let (secure, secureFocus) = try await Self.launch(binary, ["secure"])
         defer { secure.terminate() }
         #expect(secureFocus()?.string(kAXSubroleAttribute) == kAXSecureTextFieldSubrole)
-        #expect(TextTarget.capture(using: secureFocus) == nil)
+        #expect(await TextTarget.capture(using: secureFocus) == nil)
     }
 }

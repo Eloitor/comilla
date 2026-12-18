@@ -159,7 +159,7 @@ private extension TextElement {
 /// The text field that had keyboard focus when dictation started.
 ///
 /// `insert(_:)` writes only into that same field. It refuses secure fields and
-/// refuses when focus moved. It never writes to the clipboard and never sends keys.
+/// refuses when focus moved. It never writes to the clipboard.
 /// The caller must check Accessibility permission and handle a `false` result.
 @MainActor
 final class TextTarget {
@@ -184,12 +184,21 @@ final class TextTarget {
 
     /// Captures the focused editable text element. Returns nil when there is no
     /// such element, when it is secure, or when Accessibility access is missing.
-    static func capture() -> TextTarget? {
-        capture(using: { AXTextElement.focused() })
+    static func capture(in pid: pid_t) async -> TextTarget? {
+        await capture {
+            guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return nil }
+            return AXTextElement.focused()
+        }
     }
 
-    static func capture(using focus: @escaping () -> (any TextElement)?) -> TextTarget? {
-        guard let element = focus() else { return nil }
+    static func capture(using focus: @escaping () -> (any TextElement)?) async -> TextTarget? {
+        var element = focus()
+        if element == nil {
+            // WebKit can build its Accessibility tree after the first request.
+            do { try await Task.sleep(for: .milliseconds(50)) } catch { return nil }
+            element = focus()
+        }
+        guard let element else { return nil }
         let target = TextTarget(element: element, currentFocus: focus)
         guard target.isUsable(element) else { return nil }
         return target
@@ -197,17 +206,24 @@ final class TextTarget {
 
     /// Inserts `text` at the selection of the captured field. It replaces the
     /// selected text, if any. Returns true only when the insertion happened.
-    func insert(_ text: String) -> Bool {
-        guard !text.isEmpty,
+    func insert(_ transcript: String) -> Bool {
+        guard !transcript.isEmpty, transcript.rangeOfCharacter(from: .controlCharacters) == nil,
               let focused = currentFocus(),
               focused.isSameElement(as: element),
               isUsable(element),
               initialSelection == element.selectionRange
         else { return false }
 
+        let before = element.string(kAXValueAttribute)
+        var text = transcript
+        // Separate successive dictations at the end of a field. Preserve exact replacements.
+        if let before, let last = before.last,
+           initialSelection == NSRange(location: before.utf16.count, length: 0),
+           last.isLetter || last.isNumber || ".!?,:;".contains(last) {
+            text = " " + transcript
+        }
         if element.isSettable(kAXSelectedTextAttribute) {
             let selected = element.string(kAXSelectedTextAttribute)
-            let before = element.string(kAXValueAttribute)
             if element.set(kAXSelectedTextAttribute, string: text) {
                 // Some apps report success and ignore the write. Check the value.
                 // Do not fall back after a reported success: a late update could
@@ -335,7 +351,34 @@ final class AXTextElement: TextElement {
     }
 
     func set(_ attribute: String, string: String) -> Bool {
-        AXUIElementSetAttributeValue(element, attribute as CFString, string as CFString) == .success
+        if attribute == kAXSelectedTextAttribute, isWebEditor {
+            return insertWebText(string)
+        }
+        return AXUIElementSetAttributeValue(element, attribute as CFString, string as CFString) == .success
+    }
+
+    private var isWebEditor: Bool {
+        var attributes: CFArray?
+        guard AXUIElementCopyAttributeNames(element, &attributes) == .success,
+              let names = attributes as? [String] else { return false }
+        return names.contains("AXDOMIdentifier")
+    }
+
+    // WebKit can acknowledge AXSelectedText and leave the field unchanged.
+    // Deliver Unicode directly to the original app, without a physical key or modifiers.
+    private func insertWebText(_ text: String) -> Bool {
+        guard let pid = processID, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+              CGPreflightPostEventAccess(), selectionRange != nil,
+              let down = CGEvent(keyboardEventSource: nil, virtualKey: 0xffff, keyDown: true),
+              let up = CGEvent(keyboardEventSource: nil, virtualKey: 0xffff, keyDown: false)
+        else { return false }
+        let characters = Array(text.utf16)
+        for event in [down, up] {
+            event.flags = []
+            event.keyboardSetUnicodeString(stringLength: characters.count, unicodeString: characters)
+            event.postToPid(pid)
+        }
+        return true
     }
 
     func set(_ attribute: String, range: CFRange) -> Bool {
