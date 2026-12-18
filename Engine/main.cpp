@@ -1,0 +1,88 @@
+#include "Model.h"
+#include "Beam.h"
+#include <iostream>
+
+namespace lip {
+static string decode(Model& model, const std::vector<uint8_t>& pixels) {
+    auto ctc = model.encode(pixels);
+    mlx::core::eval(ctc);
+    int size = model.vocabulary.size(), eos = size - 1;
+    int width = size < 100 ? 12 : 6;
+    Search search{ctc.data<float>(), ctc.shape(0), size};
+    std::vector<Beam> beams{search.start()};
+    Beam best;
+    std::vector<int> candidates(size - 3); // Exclude blank, unknown and end.
+    std::iota(candidates.begin(), candidates.end(), 2);
+
+    for (int step = 0; step <= search.frames; ++step) {
+        std::vector<int> tokens, parents;
+        for (auto& beam : beams) {
+            tokens.push_back(beam.tokens.back());
+            parents.push_back(beam.parent);
+        }
+        auto logits = model.step(tokens, parents, step);
+        mlx::core::eval(logits);
+        std::vector<Beam> next;
+        for (int row = 0; row < beams.size(); ++row) {
+            const float* scores = logits.data<float>() + row * size;
+            float end = search.finish(beams[row], scores[eos]);
+            if (end > best.score) {
+                next.push_back(beams[row]);
+                next.back().tokens.push_back(eos);
+                next.back().score = end;
+            }
+            int count = std::min(width + 2, int(candidates.size()));
+            std::partial_sort(candidates.begin(), candidates.begin() + count, candidates.end(),
+                              [&](int a, int b) { return scores[a] > scores[b]; });
+            for (int i = 0; i < count; ++i) {
+                int id = candidates[i];
+                auto b = search.extend(beams[row], row, id, scores[id]);
+                if (b.score > best.score) next.push_back(std::move(b));
+            }
+        }
+        if (next.empty()) break;
+        size_t keep = std::min(size_t(width), next.size());
+        std::partial_sort(next.begin(), next.begin() + keep, next.end(),
+                          [](const Beam& a, const Beam& b) { return a.score > b.score; });
+        next.resize(keep);
+        beams.clear();
+        for (auto& b : next) {
+            if (b.tokens.back() == eos) {
+                if (b.score > best.score) best = std::move(b);
+            } else if (b.score > best.score) {
+                beams.push_back(std::move(b));
+            }
+        }
+        if (beams.empty()) break;
+    }
+    string text;
+    for (int id : best.tokens) {
+        if (id == eos) continue;
+        auto& token = model.vocabulary.at(id);
+        if (token == "<space>") text += " ";
+        else if (token.starts_with("▁")) text += " " + token.substr(string("▁").size());
+        else text += token;
+    }
+    return text;
+}
+} // namespace lip
+
+// Read one or more sequences of 88x88 grayscale mouth crops from a private pipe.
+// A little-endian frame count precedes each sequence. Never write pixels to disk.
+int main(int argc, char** argv) {
+    if (argc != 2) return 2;
+    try {
+        lip::Model model(argv[1]);
+        uint32_t frames;
+        while (std::cin.read(reinterpret_cast<char*>(&frames), sizeof(frames))) {
+            if (frames == 0 || frames > 400) return 2;
+            std::vector<uint8_t> pixels(frames * 88 * 88);
+            if (!std::cin.read(reinterpret_cast<char*>(pixels.data()), pixels.size())) return 2;
+            std::cout << lip::decode(model, pixels) << std::endl;
+        }
+        return std::cin.gcount() == 0 ? 0 : 2;
+    } catch (const std::exception& e) {
+        std::cerr << "Recognition failed: " << e.what() << std::endl;
+        return 1;
+    }
+}

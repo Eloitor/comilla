@@ -1,0 +1,71 @@
+#pragma once
+
+#include <algorithm>
+#include <cmath>
+#include <numeric>
+#include <vector>
+
+namespace lip {
+// CTC groups runs of the same symbol. A blank separates repeated symbols.
+// Keep both paths for every time step so beams can share their prefix.
+constexpr float impossible = -1e20f;
+
+inline float logAdd(float a, float b) {
+    float diff = std::abs(a - b);
+    return std::max(a, b) + (diff > 18 ? 0.f : std::log1p(std::exp(-diff)));
+}
+
+struct Paths {
+    float blank = impossible;
+    float symbol = impossible;
+    float total() const { return logAdd(blank, symbol); }
+};
+
+struct Beam {
+    std::vector<int> tokens;
+    std::vector<Paths> paths;
+    float decoder = 0;
+    float score = impossible;
+    int parent = 0;
+};
+
+struct Search {
+    const float* ctc;
+    int frames;
+    int size;
+
+    Beam start() const {
+        Beam beam;
+        beam.tokens.push_back(size - 1);
+        beam.paths.resize(frames + 1);
+        beam.paths[0].blank = 0;
+        for (int t = 0; t < frames; ++t)
+            beam.paths[t + 1].blank = beam.paths[t].blank + ctc[t * size];
+        return beam;
+    }
+
+    Beam extend(const Beam& beam, int row, int id, float score) const {
+        Beam next{beam.tokens, {}, beam.decoder + score, impossible, row};
+        next.tokens.push_back(id);
+        next.paths.resize(frames + 1);
+        bool repeats = id == beam.tokens.back();
+        float prefix = impossible;
+        for (int t = 0; t < frames; ++t) {
+            const float* probs = ctc + t * size;
+            float first = repeats ? beam.paths[t].blank : beam.paths[t].total();
+            next.paths[t + 1] = {
+                next.paths[t].total() + probs[0],
+                logAdd(first, next.paths[t].symbol) + probs[id]
+            };
+            prefix = logAdd(prefix, first + probs[id]);
+        }
+        next.score = 0.9f * next.decoder + 0.1f * prefix;
+        return next;
+    }
+
+    // Score the end token against a complete alignment, not an open prefix.
+    float finish(const Beam& beam, float eos) const {
+        return 0.9f * (beam.decoder + eos) + 0.1f * beam.paths.back().total();
+    }
+};
+} // namespace lip
