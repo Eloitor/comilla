@@ -16,7 +16,9 @@ Haz clic en un campo de texto. Pulsa <kbd>Control</kbd> + <kbd>P</kbd> y vocaliz
 
 Necesitas un Mac con chip de Apple, macOS 26.2 o posterior y una cámara. Deja 3 GB libres. La primera descarga del modelo de inglés requiere conexión a Internet y ocupa alrededor de 1 GB. Lee las [condiciones del modelo](docs/models.md). Esta versión es para investigación y estudio privado.
 
-**La versión 0.3.0 es una prueba local.** Apple aún no ha notarizado la imagen de disco. Si [macOS no puede verificar la aplicación](https://support.apple.com/es-es/102445), [compílala desde el código fuente](#compilar-desde-el-código-fuente) o espera a que haya una versión notarizada.
+**[Compila Comilla desde el código fuente](#compilar-desde-el-código-fuente) para probar la versión 0.3.0.** La imagen de disco es una prueba local. Apple aún no la ha notarizado. Si [macOS no puede verificar la aplicación](https://support.apple.com/es-es/102445), compílala desde el código fuente o espera a que haya una versión notarizada.
+
+Si ya tienes la imagen de disco, sigue estos pasos.
 
 1. Guarda el texto pendiente. Sal de Comilla o de Silent Prompt si está abierto.
 2. Abre `Comilla-0.3.0.dmg`. Arrastra **Comilla** a **Aplicaciones**. Expulsa la imagen de disco.
@@ -53,13 +55,15 @@ Puedes guardar hasta 50 frases de 160 caracteres por idioma. Desactiva **Match o
 
 Instala [Xcode](https://developer.apple.com/xcode/) 26.4 o posterior con Swift 6.3 o posterior. Ábrelo y completa la configuración. Selecciona Xcode en **Settings → Locations → Command Line Tools**. Instala [uv](https://docs.astral.sh/uv/getting-started/installation/). Con Homebrew, ejecuta `brew install uv`.
 
-Descomprime `Comilla-0.3.0-source.zip` en Descargas. Si has clonado el repositorio, abre Terminal en la raíz y omite el primer comando. Sal de Comilla antes de instalar.
+[Descarga el código fuente de GitHub](https://github.com/IgnacioNavarro/comilla/archive/refs/heads/main.zip). Descomprímelo en Descargas. Sal de Comilla antes de instalar. Ejecuta estos comandos en Terminal.
 
 ```sh
-cd ~/Downloads/Comilla-0.3.0
+cd ~/Downloads/comilla-main
 Scripts/install.sh
 open ~/Applications/Comilla.app
 ```
+
+Si has clonado el repositorio, abre Terminal en la raíz y omite el primer comando. Si usas `Comilla-0.3.0-source.zip`, cambia el primer comando por `cd ~/Downloads/Comilla-0.3.0`.
 
 El instalador descarga el modelo de inglés y firma la aplicación en el Mac. Para probar el español, ejecuta `Scripts/install.sh beta` en su lugar. Si Google Drive limita la descarga, consulta la [guía del modelo beta](docs/models.md#spanish-beta). Mantén una sola copia activa.
 

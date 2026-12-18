@@ -24,7 +24,9 @@ Click a text field. Press <kbd>Ctrl</kbd> + <kbd>P</kbd> and mouth an English se
 
 Use an Apple silicon Mac with macOS 26.2 or later and a camera. Allow 3 GB of free space. You need internet access once for the 1 GB English model. Read the [model terms](docs/models.md) before installation. This build is for research and private study.
 
-**Comilla 0.3.0 is a local preview.** The current disk image has an ad hoc signature. Apple has not notarized it. If [macOS cannot verify the app](https://support.apple.com/en-us/102445), use the [source build](#build-from-source) or wait for a notarized release.
+**[Build from source](#build-from-source) to try Comilla 0.3.0 today.** The disk image is a local preview. Apple has not notarized it. If [macOS cannot verify the app](https://support.apple.com/en-us/102445), use the source build or wait for a notarized release.
+
+If you already have the disk image, follow these steps.
 
 1. Quit any running copy of Comilla or Silent Prompt. Keep any unsent text first.
 2. Open `Comilla-0.3.0.dmg`. Drag **Comilla** to **Applications**. Eject the disk image.
@@ -59,13 +61,15 @@ Accessibility lets Comilla read the active field and its selection. Comilla chec
 
 Use [Xcode](https://developer.apple.com/xcode/) 26.4 or later with Swift 6.3+ and [uv](https://docs.astral.sh/uv/getting-started/installation/). Open Xcode once to complete setup. Select Xcode in **Settings → Locations → Command Line Tools**. If you have Homebrew, install uv with `brew install uv`.
 
-Unzip `Comilla-0.3.0-source.zip` in Downloads. If you cloned the repository, open Terminal in its root and skip the first command. Quit any running copy first.
+[Download the source from GitHub](https://github.com/IgnacioNavarro/comilla/archive/refs/heads/main.zip). Unzip it in Downloads. Quit any running copy of Comilla. In Terminal, run the commands below.
 
 ```sh
-cd ~/Downloads/Comilla-0.3.0
+cd ~/Downloads/comilla-main
 Scripts/install.sh
 open ~/Applications/Comilla.app
 ```
+
+If you cloned the repository, start in its root and skip the first command. For `Comilla-0.3.0-source.zip`, use `cd ~/Downloads/Comilla-0.3.0` as the first command.
 
 The installer downloads and verifies English at build time. It signs the app locally. It backs up the old copy in your home Applications folder before replacing it. Keep only one active installation. [Update, restore or remove Comilla](docs/guide.md#update-or-remove-comilla).
 

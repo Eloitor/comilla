@@ -41,7 +41,7 @@ for scale in 1...2 {
     arrow.lineCapStyle = .round
     arrow.lineJoinStyle = .round
     arrow.stroke()
-    line("Open Comilla from Applications to set up English.", y: 351, points: 15, weight: .medium)
+    line("Open Comilla from Applications to set up English.", y: 329, points: 15, weight: .medium)
     NSGraphicsContext.restoreGraphicsState()
     let path = output.appending(path: scale == 1 ? "install.png" : "install@2x.png")
     try bitmap.representation(using: .png, properties: [:])!.write(to: path)
