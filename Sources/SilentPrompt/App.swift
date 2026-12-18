@@ -1,0 +1,129 @@
+import AppKit
+import SwiftUI
+
+@main
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
+    private let state = Dictation()
+    private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    private let window = NSWindow(
+        contentRect: .zero, styleMask: [.titled, .closable, .fullSizeContentView],
+        backing: .buffered, defer: false
+    )
+    private let hud = NSPanel(
+        contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+        backing: .buffered, defer: false
+    )
+    private var dismissal: Task<Void, Never>?
+
+    static func main() {
+        let app = NSApplication.shared
+        let delegate = AppDelegate()
+        app.delegate = delegate
+        app.setActivationPolicy(.accessory)
+        withExtendedLifetime(delegate) { app.run() }
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        configureMenus()
+        state.setShortcut(!UserDefaults.standard.bool(forKey: "shortcutOff"))
+        state.refreshAccess()
+        state.changed = { [weak self] in self?.updateStatus() }
+        state.openWindow = { [weak self] in self?.showWindow() }
+        window.delegate = self
+        window.isReleasedWhenClosed = false
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.title = "Silent Prompt"
+        window.isMovableByWindowBackground = true
+        let panel = NSHostingController(rootView: Dashboard(state: state))
+        panel.sizingOptions = [.preferredContentSize, .intrinsicContentSize]
+        window.contentViewController = panel
+        window.setContentSize(panel.view.fittingSize)
+        window.center()
+
+        hud.backgroundColor = .clear
+        hud.isOpaque = false
+        hud.hidesOnDeactivate = false
+        hud.level = .floating
+        hud.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
+        hud.contentView = NSHostingView(rootView: Indicator(state: state))
+        hud.setContentSize(NSSize(width: 336, height: 66))
+        updateStatus()
+        showWindow()
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(sleep), name: NSWorkspace.willSleepNotification, object: nil
+        )
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        state.refreshAccess()
+        if window.isVisible { hud.orderOut(nil) }
+    }
+
+    func applicationDidResignActive(_ notification: Notification) {
+        if state.phase.active { updateStatus() }
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        showWindow()
+        return true
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        if state.phase.active { state.cancel() }
+    }
+
+    @objc private func sleep() {
+        if state.phase.active { state.cancel() }
+    }
+
+    @objc private func showWindow() {
+        state.refreshAccess()
+        hud.orderOut(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    private func updateStatus() {
+        dismissal?.cancel()
+        let symbol = state.phase.active ? "stop.circle.fill" : "mouth"
+        item.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Silent Prompt")
+        item.button?.toolTip = "Silent Prompt · \(state.status)"
+        guard state.phase != .idle, !(NSApp.isActive && window.isVisible) else {
+            hud.orderOut(nil)
+            return
+        }
+        let screens = NSScreen.screens
+        if let screen = screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main {
+            let frame = screen.visibleFrame
+            hud.setFrameOrigin(NSPoint(x: frame.midX - hud.frame.width / 2, y: frame.minY + 28))
+        }
+        hud.orderFrontRegardless()
+        if !state.phase.active {
+            dismissal = Task {
+                do { try await Task.sleep(for: state.phase == .inserted ? .seconds(2) : .seconds(8)) }
+                catch { return }
+                hud.orderOut(nil)
+            }
+        }
+    }
+
+    private func configureMenus() {
+        item.button?.target = self
+        item.button?.action = #selector(showWindow)
+        // The accessory app needs the standard Edit menu to handle keyboard shortcuts.
+        let menu = NSMenu()
+        let appMenu = NSMenu()
+        appMenu.addItem(withTitle: "Quit Silent Prompt", action: #selector(NSApp.terminate(_:)), keyEquivalent: "q")
+        menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = appMenu
+        let edit = NSMenu(title: "Edit")
+        for (name, action, key) in [
+            ("Undo", "undo:", "z"), ("Redo", "redo:", "Z"), ("Cut", "cut:", "x"),
+            ("Copy", "copy:", "c"), ("Paste", "paste:", "v"), ("Select All", "selectAll:", "a"),
+        ] {
+            edit.addItem(withTitle: name, action: Selector(action), keyEquivalent: key)
+        }
+        menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = edit
+        NSApp.mainMenu = menu
+    }
+}
