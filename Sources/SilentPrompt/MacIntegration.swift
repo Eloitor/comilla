@@ -158,8 +158,11 @@ private extension TextElement {
 
 /// The text field that had keyboard focus when dictation started.
 ///
-/// `insert(_:)` writes only into that same field. It refuses secure fields and
-/// refuses when focus moved. It never writes to the clipboard.
+/// `insert(_:)` writes only into that same field and can run once for each
+/// chunk of a dictation. Each write must leave the caret where the target
+/// expects it, so a later chunk goes directly after the earlier one. When the
+/// user moves the caret or focus, it refuses. It refuses secure fields and
+/// never writes to the clipboard.
 /// The caller must check Accessibility permission and handle a `false` result.
 @MainActor
 final class TextTarget {
@@ -167,7 +170,11 @@ final class TextTarget {
     private let currentFocus: () -> (any TextElement)?
     private let secureInputEnabled: () -> Bool
     private let settleDelays: [TimeInterval]
-    private let initialSelection: NSRange?
+    /// The selection that the next insertion must find.
+    private var expectedSelection: NSRange?
+    /// Set after a write that could not be confirmed. A late update from the app
+    /// could still apply it, so a further write could duplicate or misplace text.
+    private var isStopped = false
 
     init(
         element: any TextElement,
@@ -179,7 +186,7 @@ final class TextTarget {
         self.currentFocus = currentFocus
         self.secureInputEnabled = secureInputEnabled
         self.settleDelays = settleDelays
-        initialSelection = element.selectionRange
+        expectedSelection = element.selectionRange
     }
 
     /// Captures the focused editable text element. Returns nil when there is no
@@ -205,32 +212,22 @@ final class TextTarget {
     }
 
     /// Inserts `text` at the selection of the captured field. It replaces the
-    /// selected text, if any. Returns true only when the insertion happened.
+    /// selected text, if any. At a caret it adds the spaces that separate words.
+    /// Returns true only when the insertion happened.
     func insert(_ transcript: String) -> Bool {
-        guard !transcript.isEmpty, transcript.rangeOfCharacter(from: .controlCharacters) == nil,
+        guard !isStopped, !transcript.isEmpty, transcript.rangeOfCharacter(from: .controlCharacters) == nil,
               let focused = currentFocus(),
               focused.isSameElement(as: element),
-              isUsable(element),
-              initialSelection == element.selectionRange
+              isUsable(element)
         else { return false }
+        let selection = element.selectionRange
+        guard selection == expectedSelection else { return false }
 
         let before = element.string(kAXValueAttribute)
-        var text = transcript
-        // Separate successive dictations at the end of a field. Preserve exact replacements.
-        if let before, let last = before.last,
-           initialSelection == NSRange(location: before.utf16.count, length: 0),
-           last.isLetter || last.isNumber || ".!?,:;".contains(last) {
-            text = " " + transcript
-        }
-        if element.isSettable(kAXSelectedTextAttribute) {
-            let selected = element.string(kAXSelectedTextAttribute)
-            if element.set(kAXSelectedTextAttribute, string: text) {
-                // Some apps report success and ignore the write. Check the value.
-                // Do not fall back after a reported success: a late update could
-                // insert the text twice.
-                guard let before, selected != text else { return true }
-                return waitForChange(from: before)
-            }
+        let text = Self.spaced(transcript, in: before, at: selection)
+        // Do not fall back after a reported success: a late update could insert the text twice.
+        if element.isSettable(kAXSelectedTextAttribute), element.set(kAXSelectedTextAttribute, string: text) {
+            return confirm(text, replacing: selection, in: before)
         }
         return replaceValue(with: text)
     }
@@ -259,16 +256,75 @@ final class TextTarget {
               element.set(kAXValueAttribute, string: edit.value)
         else { return false }
         _ = element.set(kAXSelectedTextRangeAttribute, range: CFRange(location: edit.caret, length: 0))
-        return element.string(kAXValueAttribute) == edit.value
+        let caret = NSRange(location: edit.caret, length: 0)
+        guard element.string(kAXValueAttribute) == edit.value else {
+            isStopped = true
+            return false
+        }
+        if element.selectionRange == caret {
+            expectedSelection = caret
+        } else {
+            isStopped = true
+        }
+        return true
     }
 
-    private func waitForChange(from before: String) -> Bool {
-        if element.string(kAXValueAttribute) != before { return true }
-        for delay in settleDelays {
-            Thread.sleep(forTimeInterval: delay)
-            if element.string(kAXValueAttribute) != before { return true }
+    /// Waits until the field shows `text` directly before a caret. Some apps,
+    /// such as web editors, apply a write a moment later. Others report success
+    /// and ignore the write.
+    private func confirm(_ text: String, replacing selection: NSRange?, in before: String?) -> Bool {
+        let length = before.map { $0.utf16.count - (selection?.length ?? 0) + text.utf16.count }
+        for delay in [0] + settleDelays {
+            if delay > 0 { Thread.sleep(forTimeInterval: delay) }
+            let value = element.string(kAXValueAttribute)
+            guard let caret = element.selectionRange, caret.length == 0 else { continue }
+            let confirmed: Bool
+            if let value {
+                confirmed = value.utf16.count == length && Self.text(value, endsAt: caret.location, with: text)
+            } else {
+                // The app hides its value. The caret is the only evidence.
+                confirmed = before == nil && caret.location == selection.map { $0.location + text.utf16.count }
+            }
+            if confirmed {
+                expectedSelection = caret
+                return true
+            }
         }
-        return false
+        // The write is not where this target expects it. Stop further writes.
+        isStopped = true
+        guard let before else { return true }
+        return element.string(kAXValueAttribute).map { $0 != before } ?? false
+    }
+
+    /// Adds a space before `chunk` after a word or punctuation, and a space after
+    /// it before a word. It changes nothing when it replaces selected text.
+    static func spaced(_ chunk: String, in value: String?, at selection: NSRange?) -> String {
+        guard let first = chunk.first, let last = chunk.last, !first.isWhitespace,
+              let value, let selection, selection.length == 0
+        else { return chunk }
+        let utf16 = Array(value.utf16)
+        guard selection.location >= 0, selection.location <= utf16.count else { return chunk }
+        let previous = String(decoding: utf16[..<selection.location], as: UTF16.self).last
+        let next = String(decoding: utf16[selection.location...], as: UTF16.self).first
+        var text = chunk
+        if let previous, previous.isLetter || previous.isNumber || ".!?,:;)]}”’»".contains(previous),
+           !".!?,:;)]}”’»…".contains(first) {
+            text = " " + text
+        }
+        if let next, next.isLetter || next.isNumber, !last.isWhitespace {
+            text += " "
+        }
+        return text
+    }
+
+    /// True when `text` ends at the UTF-16 offset `end` of `value`. Web editors
+    /// can show a typed space as a no-break space.
+    static func text(_ value: String, endsAt end: Int, with text: String) -> Bool {
+        let normalize = { (units: [UInt16]) in units.map { $0 == 0x00A0 ? 0x0020 : $0 } }
+        let utf16 = Array(value.utf16)
+        let inserted = Array(text.utf16)
+        guard end >= inserted.count, end <= utf16.count else { return false }
+        return normalize(Array(utf16[(end - inserted.count)..<end])) == normalize(inserted)
     }
 
     /// Replaces a UTF-16 range, as Accessibility reports it. Returns the new value
@@ -361,23 +417,38 @@ final class AXTextElement: TextElement {
         var attributes: CFArray?
         guard AXUIElementCopyAttributeNames(element, &attributes) == .success,
               let names = attributes as? [String] else { return false }
-        return names.contains("AXDOMIdentifier")
+        // WebKit and Chromium, which includes Electron, expose DOM attributes.
+        return names.contains("AXDOMIdentifier") || names.contains("AXDOMClassList")
     }
 
     // WebKit can acknowledge AXSelectedText and leave the field unchanged.
     // Deliver Unicode directly to the original app, without a physical key or modifiers.
     private func insertWebText(_ text: String) -> Bool {
         guard let pid = processID, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
-              CGPreflightPostEventAccess(), selectionRange != nil,
-              let down = CGEvent(keyboardEventSource: nil, virtualKey: 0xffff, keyDown: true),
-              let up = CGEvent(keyboardEventSource: nil, virtualKey: 0xffff, keyDown: false)
+              CGPreflightPostEventAccess(), selectionRange != nil
         else { return false }
-        let characters = Array(text.utf16)
-        for event in [down, up] {
-            event.flags = []
-            event.keyboardSetUnicodeString(stringLength: characters.count, unicodeString: characters)
-            event.postToPid(pid)
+        // Some apps read only the first 20 UTF-16 units of one event. Split
+        // between characters so no event holds half of a character.
+        var pieces: [[UniChar]] = [[]]
+        for character in text {
+            let units = Array(String(character).utf16)
+            if !pieces[pieces.count - 1].isEmpty, pieces[pieces.count - 1].count + units.count > 20 {
+                pieces.append([])
+            }
+            pieces[pieces.count - 1] += units
         }
+        // Create every event first, so a failure cannot leave a partial write.
+        var events: [CGEvent] = []
+        for characters in pieces {
+            for keyDown in [true, false] {
+                guard let event = CGEvent(keyboardEventSource: nil, virtualKey: 0xffff, keyDown: keyDown)
+                else { return false }
+                event.flags = []
+                event.keyboardSetUnicodeString(stringLength: characters.count, unicodeString: characters)
+                events.append(event)
+            }
+        }
+        for event in events { event.postToPid(pid) }
         return true
     }
 

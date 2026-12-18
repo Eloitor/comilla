@@ -110,6 +110,11 @@ private final class FakeElement: TextElement {
     /// When false, a write to AXSelectedText reports success but changes nothing.
     var appliesSelectedText = true
     var rejectsSelectedText = false
+    /// Like a web editor: apply a selected text write only after this many value reads.
+    var selectedTextDelay = 0
+    /// When false, a write changes the value but leaves the caret where it was.
+    var movesCaret = true
+    private var pending: String?
     var writes: [String] = []
     let processID: pid_t? = 42
 
@@ -125,7 +130,21 @@ private final class FakeElement: TextElement {
             let utf16 = Array(value.utf16)
             return String(decoding: utf16[selection.location..<(selection.location + selection.length)], as: UTF16.self)
         }
+        if attribute == kAXValueAttribute, let text = pending {
+            if selectedTextDelay > 0 {
+                selectedTextDelay -= 1
+            } else {
+                pending = nil
+                apply(text)
+            }
+        }
         return attributes[attribute]
+    }
+
+    func apply(_ text: String) {
+        let edit = TextTarget.replacing(selection!, in: attributes[kAXValueAttribute] ?? "", with: text)!
+        attributes[kAXValueAttribute] = edit.value
+        if movesCaret { selection = CFRange(location: edit.caret, length: 0) }
     }
 
     func range(_ attribute: String) -> CFRange? {
@@ -140,9 +159,7 @@ private final class FakeElement: TextElement {
         if attribute == kAXSelectedTextAttribute {
             if rejectsSelectedText { return false }
             guard appliesSelectedText else { return true }
-            let edit = TextTarget.replacing(selection!, in: attributes[kAXValueAttribute] ?? "", with: string)!
-            attributes[kAXValueAttribute] = edit.value
-            selection = CFRange(location: edit.caret, length: 0)
+            if selectedTextDelay > 0 { pending = string } else { apply(string) }
             return true
         }
         attributes[attribute] = string
@@ -162,12 +179,12 @@ private final class FakeElement: TextElement {
 private func makeTarget(
     _ element: FakeElement,
     focus: (() -> (any TextElement)?)? = nil,
-    secureInput: Bool = false
+    secureInput: @escaping () -> Bool = { false }
 ) -> TextTarget {
     TextTarget(
         element: element,
         currentFocus: focus ?? { element },
-        secureInputEnabled: { secureInput },
+        secureInputEnabled: secureInput,
         settleDelays: [0.001]
     )
 }
@@ -206,8 +223,131 @@ struct TextTargetTests {
         }
     }
 
+    /// Runs `body` with a field that uses AXSelectedText and with one that needs the value fallback.
+    private func forBothMethods(_ value: String, caret: Int? = nil, _ body: (FakeElement) -> Void) {
+        for selectedText in [true, false] {
+            let field = FakeElement(value: value, selection: caret.map { CFRange(location: $0, length: 0) })
+            if !selectedText { field.settable.remove(kAXSelectedTextAttribute) }
+            body(field)
+        }
+    }
+
+    @Test func oneTargetInsertsConsecutiveChunks() {
+        forBothMethods("") { field in
+            let target = makeTarget(field)
+            for chunk in ["Hola", "mundo", ",", "¿qué tal?", "Fine"] {
+                #expect(target.insert(chunk))
+            }
+            #expect(field.attributes[kAXValueAttribute] == "Hola mundo, ¿qué tal? Fine")
+        }
+    }
+
+    @Test func chunksInTheMiddleOfAFieldKeepWordsApart() {
+        // Caret after a word, then caret before a word.
+        for caret in [5, 6] {
+            forBothMethods("Hello world", caret: caret) { field in
+                let target = makeTarget(field)
+                #expect(target.insert("big"))
+                #expect(target.insert("blue"))
+                #expect(field.attributes[kAXValueAttribute] == "Hello big blue world")
+                #expect(target.insert("👋"))
+                #expect(field.attributes[kAXValueAttribute] == "Hello big blue 👋 world")
+            }
+        }
+    }
+
+    @Test func chunksAfterReplacedSelectionAreSpaced() {
+        let field = FakeElement(value: "Hello there", selection: CFRange(location: 6, length: 5))
+        let target = makeTarget(field)
+        #expect(target.insert("world"))
+        #expect(target.insert("again"))
+        #expect(field.attributes[kAXValueAttribute] == "Hello world again")
+    }
+
+    @Test func waitsForEditorThatAppliesWritesLater() {
+        let field = FakeElement()
+        field.selectedTextDelay = 1
+        let target = makeTarget(field)
+        #expect(target.insert("Hola"))
+        field.selectedTextDelay = 2
+        #expect(target.insert("mundo"))
+        #expect(field.attributes[kAXValueAttribute] == "Hola mundo")
+    }
+
+    @Test func refusesChunkAfterCaretOrTextMoves() {
+        forBothMethods("") { field in
+            let target = makeTarget(field)
+            #expect(target.insert("Hola"))
+            field.selection = CFRange(location: 0, length: 0)
+            #expect(!target.insert("mundo"))
+            field.selection = CFRange(location: 4, length: 0)
+            #expect(target.insert("mundo"))
+            // The user types in the field during recording.
+            field.attributes[kAXValueAttribute] = "Hola mundo!"
+            field.selection = CFRange(location: 11, length: 0)
+            #expect(!target.insert("adiós"))
+            #expect(field.attributes[kAXValueAttribute] == "Hola mundo!")
+        }
+    }
+
+    @Test func refusesChunkAfterFocusOrSecureInputChanges() {
+        let field = FakeElement()
+        let other = FakeElement()
+        var focused: FakeElement? = field
+        var secure = false
+        let target = makeTarget(field, focus: { focused }, secureInput: { secure })
+        #expect(target.insert("one"))
+        focused = other
+        #expect(!target.insert("two"))
+        focused = field
+        secure = true
+        #expect(!target.insert("two"))
+        secure = false
+        #expect(target.insert("two"))
+        #expect(field.attributes[kAXValueAttribute] == "one two")
+        #expect(other.writes.isEmpty)
+    }
+
+    @Test func stopsAfterWriteThatAppliesTooLate() {
+        let field = FakeElement(value: "ab")
+        field.appliesSelectedText = false
+        let target = makeTarget(field)
+        #expect(!target.insert("x"))
+        // The app applies the first write late. A retry must not write it again.
+        field.apply(" x")
+        #expect(!target.insert("x"))
+        #expect(!target.insert("y"))
+        #expect(field.attributes[kAXValueAttribute] == "ab x")
+        #expect(field.writes == [kAXSelectedTextAttribute])
+    }
+
+    @Test func stopsWhenAppPutsTextSomewhereElse() {
+        // The value changes, but the caret does not follow the text.
+        let field = FakeElement(value: "ab")
+        field.movesCaret = false
+        let target = makeTarget(field)
+        #expect(target.insert("x"))
+        #expect(!target.insert("y"))
+        #expect(field.attributes[kAXValueAttribute] == "ab x")
+        #expect(field.writes == [kAXSelectedTextAttribute])
+    }
+
+    @Test func spacingRules() {
+        let caret = NSRange(location: 2, length: 0)
+        #expect(TextTarget.spaced("x", in: "ab", at: caret) == " x")
+        #expect(TextTarget.spaced(".", in: "ab", at: caret) == ".")
+        #expect(TextTarget.spaced("x", in: "a ", at: caret) == "x")
+        #expect(TextTarget.spaced("x", in: "", at: NSRange(location: 0, length: 0)) == "x")
+        #expect(TextTarget.spaced(" x", in: "ab", at: caret) == " x")
+        #expect(TextTarget.spaced("x", in: "ab", at: NSRange(location: 0, length: 2)) == "x")
+        #expect(TextTarget.spaced("x", in: "ab", at: nil) == "x")
+        #expect(TextTarget.spaced("x", in: "a👋b", at: NSRange(location: 1, length: 0)) == " x")
+        #expect(TextTarget.text("a\u{A0}x", endsAt: 3, with: " x"))
+        #expect(!TextTarget.text("ab", endsAt: 2, with: "abc"))
+    }
+
     @Test func fallsBackToValueWhenSelectedTextIsNotSettable() {
-        let field = FakeElement(value: "a👋b", selection: CFRange(location: 3, length: 0))
+        let field = FakeElement(value: "a👋xb", selection: CFRange(location: 3, length: 1))
         field.settable.remove(kAXSelectedTextAttribute)
         #expect(makeTarget(field).insert("Ü"))
         #expect(field.attributes[kAXValueAttribute] == "a👋Üb")
@@ -216,7 +356,7 @@ struct TextTargetTests {
     }
 
     @Test func fallsBackToValueWhenSelectedTextWriteFails() {
-        let field = FakeElement(value: "ab", selection: CFRange(location: 1, length: 0))
+        let field = FakeElement(value: "axb", selection: CFRange(location: 1, length: 1))
         field.rejectsSelectedText = true
         #expect(makeTarget(field).insert("-"))
         #expect(field.attributes[kAXValueAttribute] == "a-b")
@@ -243,7 +383,7 @@ struct TextTargetTests {
 
     @Test func rejectsWhenSecureInputIsOn() {
         let field = FakeElement()
-        #expect(!makeTarget(field, secureInput: true).insert("x"))
+        #expect(!makeTarget(field, secureInput: { true }).insert("x"))
         #expect(field.writes.isEmpty)
     }
 
@@ -341,7 +481,9 @@ app.run()
 @Suite(.serialized, .enabled(if: axTestsEnabled && AXIsProcessTrusted()))
 struct TextTargetAccessibilityTests {
     private static func buildScratchApp() throws -> URL {
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("silent-prompt-ax-\(UUID().uuidString)")
+        // Keep scratch files inside the package build folder.
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let dir = root.appendingPathComponent(".build/axwork/\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let source = dir.appendingPathComponent("main.swift")
         let binary = dir.appendingPathComponent("ScratchField")
@@ -362,11 +504,32 @@ struct TextTargetAccessibilityTests {
         process.arguments = arguments
         try process.run()
         let app = AXUIElementCreateApplication(process.processIdentifier)
-        let focus: () -> (any TextElement)? = { AXTextElement.focused(in: app) }
+        // The scratch app is never activated, so it does not take focus from the
+        // user. Its own focused element is then the app itself. Look in its
+        // window for the element that has focus.
+        let focus: () -> (any TextElement)? = {
+            if let focused = AXTextElement.focused(in: app), focused.string(kAXRoleAttribute) != kAXApplicationRole {
+                return focused
+            }
+            return focusedDescendant(of: app).map(AXTextElement.init)
+        }
         for _ in 0..<50 where focus()?.string(kAXRoleAttribute) == nil {
             try await Task.sleep(for: .milliseconds(100))
         }
         return (process, focus)
+    }
+
+    private static func focusedDescendant(of element: AXUIElement, depth: Int = 0) -> AXUIElement? {
+        guard depth < 6 else { return nil }
+        for child in children(of: element) ?? [] {
+            var value: CFTypeRef?
+            if AXUIElementCopyAttributeValue(child, kAXFocusedAttribute as CFString, &value) == .success,
+               (value as? Bool) == true {
+                return child
+            }
+            if let found = focusedDescendant(of: child, depth: depth + 1) { return found }
+        }
+        return nil
     }
 
     private static func child(of process: Process, _ attribute: String) -> AXUIElement? {
@@ -398,9 +561,20 @@ struct TextTargetAccessibilityTests {
         #expect(target.insert("world"))
         let value = focus()?.string(kAXValueAttribute)
         #expect(value == "Hello world", "got \(String(describing: value))")
-        let append = try #require(await TextTarget.capture(using: focus))
-        #expect(append.insert("¿Qué tal?"))
-        #expect(focus()?.string(kAXValueAttribute) == "Hello world ¿Qué tal?")
+        // Later chunks go to the same target, after the earlier one.
+        #expect(target.insert("¿Qué tal?"))
+        #expect(target.insert("Fine"))
+        #expect(focus()?.string(kAXValueAttribute) == "Hello world ¿Qué tal? Fine")
+        // Mid-field: put the caret after "Hello" and dictate two chunks.
+        let field = try #require(focus())
+        #expect(field.set(kAXSelectedTextRangeAttribute, range: CFRange(location: 5, length: 0)))
+        let middle = try #require(await TextTarget.capture(using: focus))
+        #expect(middle.insert("big"))
+        #expect(middle.insert("blue"))
+        #expect(focus()?.string(kAXValueAttribute) == "Hello big blue world ¿Qué tal? Fine")
+        // The user moves the caret. The target must refuse.
+        #expect(field.set(kAXSelectedTextRangeAttribute, range: CFRange(location: 0, length: 0)))
+        #expect(!middle.insert("again"))
 
         // Move focus to the sibling field. The captured target must refuse.
         let window = try #require(Self.child(of: plain, kAXFocusedWindowAttribute))
