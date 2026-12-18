@@ -112,14 +112,16 @@ private nonisolated final class CapturePipeline: NSObject, AVCaptureVideoDataOut
         guard session.canAddInput(input) else { throw Camera.Failure.cannotConfigure }
         session.addInput(input)
 
-        output.videoSettings = [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarFullRange
-        ]
         // Drop frames that arrive while Vision is busy, so latency never builds up.
         output.alwaysDiscardsLateVideoFrames = true
         output.setSampleBufferDelegate(self, queue: frameQueue)
         guard session.canAddOutput(output) else { throw Camera.Failure.cannotConfigure }
         session.addOutput(output)
+        let formats = [kCVPixelFormatType_420YpCbCr8BiPlanarFullRange,
+                       kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, kCVPixelFormatType_32BGRA]
+        guard let format = formats.first(where: output.availableVideoPixelFormatTypes.contains)
+        else { throw Camera.Failure.cannotConfigure }
+        output.videoSettings = [kCVPixelBufferPixelFormatTypeKey as String: format]
 
         if let connection = output.connection(with: .video) {
             if connection.isVideoMirroringSupported {

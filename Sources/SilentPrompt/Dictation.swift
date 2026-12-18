@@ -13,6 +13,10 @@ final class Dictation {
     var language = Language(rawValue: UserDefaults.standard.string(forKey: "language") ?? "") ?? .english {
         didSet { UserDefaults.standard.set(language.rawValue, forKey: "language") }
     }
+    var autoInsert = !UserDefaults.standard.bool(forKey: "reviewOnly") {
+        didSet { UserDefaults.standard.set(!autoInsert, forKey: "reviewOnly") }
+    }
+
     private(set) var phase = Phase.idle {
         didSet { if phase != oldValue { changed() } }
     }
@@ -81,10 +85,11 @@ final class Dictation {
     private func start() {
         refreshAccess()
         let external = NSWorkspace.shared.frontmostApplication?.processIdentifier != ProcessInfo.processInfo.processIdentifier
-        target = hasAccess && external ? TextTarget.capture() : nil
+        target = autoInsert && hasAccess && external ? TextTarget.capture() : nil
         recording = Recording()
         lastPreview = -.infinity
         seconds = 0
+        transcript = ""
         phase = .starting
         work = Task { [self] in
             let allowed = await AVCaptureDevice.requestAccess(for: .video)

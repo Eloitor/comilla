@@ -50,9 +50,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         hud.setContentSize(NSSize(width: 336, height: 66))
         updateStatus()
         showWindow()
-        NSWorkspace.shared.notificationCenter.addObserver(
-            self, selector: #selector(sleep), name: NSWorkspace.willSleepNotification, object: nil
-        )
+        let notifications = [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification,
+                             NSWorkspace.sessionDidResignActiveNotification]
+        for name in notifications {
+            NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(sleep),
+                                                             name: name, object: nil)
+        }
     }
 
     func applicationDidBecomeActive(_ notification: Notification) {
@@ -77,7 +80,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if state.phase.active { state.cancel() }
     }
 
-    @objc private func showWindow() {
+    @objc private func statusClick() {
+        if state.phase == .recording { state.toggle() } else { showWindow() }
+    }
+
+    private func showWindow() {
         state.refreshAccess()
         hud.orderOut(nil)
         NSApp.activate(ignoringOtherApps: true)
@@ -86,7 +93,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func updateStatus() {
         dismissal?.cancel()
-        let symbol = state.phase.active ? "stop.circle.fill" : "mouth"
+        let symbol = state.phase == .recording ? "stop.circle.fill" : "mouth"
         item.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Silent Prompt")
         item.button?.toolTip = "Silent Prompt · \(state.status)"
         guard state.phase != .idle, !(NSApp.isActive && window.isVisible) else {
@@ -110,7 +117,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func configureMenus() {
         item.button?.target = self
-        item.button?.action = #selector(showWindow)
+        item.button?.action = #selector(statusClick)
         // The accessory app needs the standard Edit menu to handle keyboard shortcuts.
         let menu = NSMenu()
         let appMenu = NSMenu()

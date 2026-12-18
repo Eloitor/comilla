@@ -5,9 +5,10 @@ import Testing
 @testable import SilentPrompt
 
 /// Talking-face clip, 256x256 at 23.976 fps. Not committed; tests skip without it.
-private let fixture = URL(filePath: #filePath)
+private let build = URL(filePath: #filePath)
     .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-    .appending(path: ".build/research/en0.mp4")
+    .appending(path: ".build")
+private let fixture = build.appending(path: "fixtures/face.mp4")
 private let hasFixture = FileManager.default.fileExists(atPath: fixture.path)
 
 /// Decodes every frame of a movie as 420f pixel buffers with their presentation times.
@@ -129,5 +130,50 @@ private func correlation(_ a: Data, _ b: Data) -> Double {
         let camera = Camera()
         await camera.stop()
         await camera.stop()
+    }
+}
+
+private nonisolated let checkModels = ProcessInfo.processInfo.environment["SILENT_PROMPT_MODEL_TESTS"] == "1"
+
+@Suite(.serialized, .enabled(if: checkModels))
+struct RecognitionTests {
+    private let recognizer = Recognizer(contents: build.appending(path: "Silent Prompt.app/Contents"))
+
+    private func transcribe(_ language: Language) async throws -> String {
+        let clip = build.appending(path: "fixtures/\(language.rawValue).mp4")
+        let audio = try await AVURLAsset(url: clip).loadTracks(withMediaType: .audio)
+        #expect(audio.isEmpty)
+        let tracker = MouthTracker()
+        var recording = Recording()
+        for (buffer, time) in try await decode(clip) {
+            if let frame = tracker.frame(buffer, time: time) { recording.append(frame) }
+        }
+        let text = try await recognizer.transcribe(recording, language: language)
+        print("\(language.title) clip → \(text)")
+        return text.lowercased()
+    }
+
+    @Test func englishVideo() async throws {
+        let text = try await transcribe(.english)
+        #expect(text.contains("part of the paradise papers"))
+        #expect(text.contains("this weekend"))
+    }
+
+    @Test func spanishVideo() async throws {
+        let text = try await transcribe(.spanish)
+        #expect(text.contains("español"))
+        #expect(text.contains("honduras"))
+    }
+
+    @Test func stillFaceProducesNoText() async throws {
+        let clip = try await decode(fixture)
+        let buffer = clip[clip.count / 2].buffer
+        let tracker = MouthTracker()
+        var recording = Recording()
+        for i in 0..<38 {
+            let frame = try #require(tracker.frame(buffer, time: Double(i) / 25))
+            recording.append(frame)
+        }
+        #expect(recording.sequences().isEmpty)
     }
 }

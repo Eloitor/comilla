@@ -51,23 +51,19 @@ struct Dashboard: View {
                     accessRow("text.cursor", "Type at the cursor", "Allow Accessibility to insert text.", "Enable") {
                         state.requestInsertion()
                     }
+                } else {
+                    switchRow("text.cursor", "Insert at the cursor",
+                              state.autoInsert ? "Writes to the original text field." : "Review and copy the text here.",
+                              $state.autoInsert)
                 }
                 if state.shortcutConflict {
                     accessRow("keyboard", "⌘P is unavailable", "Another app uses this shortcut.", "Retry") {
                         state.setShortcut(true)
                     }
                 } else {
-                    HStack(spacing: 12) {
-                        Image(systemName: "keyboard").frame(width: 23).font(.system(size: 17))
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Use ⌘P to start and stop").fontWeight(.medium)
-                            Text(state.shortcutEnabled ? "Replaces Print while enabled." : "Print uses ⌘P.")
-                                .font(.callout).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                        Toggle("Use ⌘P", isOn: Binding(get: { state.shortcutEnabled }, set: state.setShortcut))
-                            .toggleStyle(.switch).labelsHidden().disabled(state.phase.active)
-                    }
+                    switchRow("keyboard", "Use ⌘P to start and stop",
+                              state.shortcutEnabled ? "Replaces Print while enabled." : "Print uses ⌘P.",
+                              Binding(get: { state.shortcutEnabled }, set: state.setShortcut))
                 }
             }
             .padding(.horizontal, 4)
@@ -102,7 +98,7 @@ struct Dashboard: View {
             Label("On this Mac only  ·  No microphone", systemImage: "lock.fill")
                 .font(.caption).foregroundStyle(.secondary)
         }
-        .padding(.horizontal, 20).padding(.bottom, 18).padding(.top, 12)
+        .padding(.horizontal, 20).padding(.bottom, 8).padding(.top, 12)
         .frame(width: 396)
         .ignoresSafeArea(.container, edges: .top)
         .tint(teal)
@@ -120,16 +116,27 @@ struct Dashboard: View {
         }
     }
 
+    private func switchRow(_ symbol: String, _ title: String, _ subtitle: String, _ enabled: Binding<Bool>) -> some View {
+        settingsRow(symbol, title, subtitle) {
+            Toggle(title, isOn: enabled).toggleStyle(.switch).labelsHidden()
+        }
+    }
+
     private func accessRow(_ symbol: String, _ title: String, _ subtitle: String, _ label: String,
                            action: @escaping () -> Void) -> some View {
+        settingsRow(symbol, title, subtitle) { Button(label, action: action) }
+    }
+
+    private func settingsRow(_ symbol: String, _ title: String, _ subtitle: String,
+                             @ViewBuilder control: () -> some View) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: symbol).frame(width: 23).font(.system(size: 17))
+            Image(systemName: symbol).frame(width: 23).font(.system(size: 17)).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).fontWeight(.medium)
                 Text(subtitle).font(.callout).foregroundStyle(.secondary)
             }
             Spacer()
-            Button(label, action: action).disabled(state.phase.active)
+            control().disabled(state.phase.active)
         }
     }
 
@@ -208,10 +215,10 @@ private struct Viewfinder: View {
 
     private var hint: String {
         switch state.phase {
-        case .recording: "Mouth one short sentence at a time."
+        case .recording: state.preview == nil ? "Keep one face in view." : "Mouth one short sentence at a time."
         case .starting: "Wait until you can see your lips."
         case .reading: "The camera is off."
-        default: state.shortcutEnabled && state.hasAccess
+        default: state.shortcutEnabled && state.hasAccess && state.autoInsert
             ? "Click a text field, then press ⌘P."
             : "Face the camera and mouth a short sentence."
         }
