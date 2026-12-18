@@ -30,10 +30,14 @@ ln -sfn ../Resources/mlx.metallib "$contents/Frameworks/mlx.metallib"
 clang++ -O3 -std=c++20 -mmacosx-version-min=26.2 -I"$mlx/include" -L"$mlx/lib" \
     -Wl,-rpath,@executable_path/../Frameworks -lmlx Engine/*.cpp -o "$contents/MacOS/lipread"
 cp Resources/SilentPrompt.icon/Assets/LipMark.svg "$contents/Resources/"
-xcrun actool Resources/SilentPrompt.icon --compile "$contents/Resources" \
+# actool can reuse its working directory across builds in different worktrees.
+xcrun actool "$PWD/Resources/SilentPrompt.icon" --compile "$PWD/$contents/Resources" \
     --platform macosx --target-device mac --minimum-deployment-target 26.2 \
-    --app-icon SilentPrompt --output-partial-info-plist .build/Icon.plist \
+    --app-icon SilentPrompt --output-partial-info-plist "$PWD/.build/Icon.plist" \
     --output-format human-readable-text --warnings --notices
+for asset in "$contents"/Resources/{Assets.car,SilentPrompt.icns}; do
+    [[ -s "$asset" ]] || { echo "Missing icon asset: $asset" >&2; exit 1; }
+done
 
 for file in "$contents"/Frameworks/*.dylib "$contents/MacOS/lipread" "$app"; do
     codesign --force --sign - "$file"

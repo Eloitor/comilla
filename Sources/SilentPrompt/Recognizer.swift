@@ -4,23 +4,34 @@ import Foundation
 /// on the main actor while a read runs in the background.
 final class Recognizer {
     nonisolated enum Failure: Error { case noMotion, noWords, noMatch, tooLong, engine }
+    private static let appContents = Bundle.main.bundleURL.appending(path: "Contents")
     private let language: Language
     private let phrases: Phrases?
     private let contents: URL
     private var recording: Recording
     private let updates = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1))
 
-    init(language: Language, phrases: Phrases? = nil,
-         contents: URL = Bundle.main.bundleURL.appending(path: "Contents")) {
+    init(language: Language, phrases: Phrases? = nil, contents: URL = Recognizer.appContents) {
         self.language = language
         self.phrases = phrases?.enabled == true ? phrases : nil
         self.contents = contents
         recording = Recording(matchingPhrases: self.phrases != nil)
     }
 
-    func append(_ frame: MouthFrame) {
+    /// The first launch of a newly installed helper can take several seconds.
+    /// Start it while the user sets up. Empty input makes it exit without a read.
+    static func prepare(language: Language, contents: URL = appContents) async {
+        let session = try? await Session.open(contents: contents, language: language, phrases: nil)
+        try? session?.writer.close()
+    }
+
+    /// Returns true if there is a new window for the reader.
+    @discardableResult
+    func append(_ frame: MouthFrame) -> Bool {
         recording.append(frame)
-        if recording.hasUpdate { updates.continuation.yield() }
+        guard recording.hasUpdate else { return false }
+        updates.continuation.yield()
+        return true
     }
 
     func pause() {
@@ -87,6 +98,7 @@ final class Recognizer {
 nonisolated struct LiveWords {
     private var previous: [String] = []
     private var written: [String] = []
+    private var priorAgreement = 0
 
     var draft: String {
         previous.dropFirst(written.count).joined(separator: " ")
@@ -94,16 +106,21 @@ nonisolated struct LiveWords {
 
     mutating func update(_ text: String, final: Bool) -> String {
         let words = text.split(separator: " ").map(String.init)
-        defer {
-            if final { self = LiveWords() }
-            else { previous = words }
-        }
-        // A stalled prediction can repeat a guess about a short clip.
-        // Wait for new words before taking it as a confirmation.
-        if !final && (words.count <= previous.count || !words.starts(with: written)) { return "" }
         let agreed = zip(previous, words).prefix { $0 == $1 }.count
-        if !final && agreed < 2 { return "" }
-        let end = final ? words.count : min(agreed, previous.count - 1)
+        defer {
+            if final {
+                self = LiveWords()
+            } else if previous != words {
+                // A repeated guess adds no new evidence. If a word changed,
+                // wait for another distinct reading to confirm it.
+                priorAgreement = previous.isEmpty ? words.count : agreed
+                previous = words
+            }
+        }
+        if !final {
+            guard words.count > previous.count, words.starts(with: written), agreed >= 2 else { return "" }
+        }
+        let end = final ? words.count : min(priorAgreement, agreed, previous.count - 1)
         let start = boundary(in: words)
         guard start < end else { return "" }
         written = Array(words.prefix(end))

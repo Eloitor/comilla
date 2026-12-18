@@ -135,12 +135,12 @@ private func correlation(_ a: Data, _ b: Data) -> Double {
 
 private nonisolated let checkModels = ProcessInfo.processInfo.environment["SILENT_PROMPT_MODEL_TESTS"] == "1"
 
-@Suite(.serialized, .enabled(if: checkModels))
+@Suite(.serialized, .enabled(if: checkModels), .timeLimit(.minutes(1)))
 struct RecognitionTests {
     private let contents = build.appending(path: "Silent Prompt.app/Contents")
 
     @MainActor private func transcribe(_ language: Language, phrases: Phrases? = nil,
-                                       live: Bool = false, loseFocus: Bool = false) async throws -> String {
+                                       loseFocus: Bool = false) async throws -> String {
         let clip = build.appending(path: "fixtures/\(language.rawValue).mp4")
         let audio = try await AVURLAsset(url: clip).loadTracks(withMediaType: .audio)
         #expect(audio.isEmpty)
@@ -148,8 +148,11 @@ struct RecognitionTests {
         let recognizer = Recognizer(language: language, phrases: phrases, contents: contents)
         var chunks = [String]()
         var partials = 0
+        let live = phrases?.enabled != true
+        let (reads, signal) = AsyncStream<Void>.makeStream()
         let reader = Task {
-            try await recognizer.run { chunk, final in
+            defer { signal.finish() }
+            try await recognizer.run(onDraft: { _ in signal.yield() }) { chunk, final in
                 if !final {
                     partials += 1
                     if loseFocus && !chunks.isEmpty { return false }
@@ -159,11 +162,12 @@ struct RecognitionTests {
             }
         }
         defer { reader.cancel() }
-        let frames = try await decode(clip)
-        let start = ContinuousClock.now
-        for (buffer, time) in frames {
-            if live { try await Task.sleep(until: start.advanced(by: .seconds(time)), clock: .continuous) }
-            if let frame = tracker.frame(buffer, time: time) { recognizer.append(frame) }
+        // Preserve the clip timestamps. Wait for each requested draft so
+        // a slow or cold model cannot merge updates during the test.
+        var next = reads.makeAsyncIterator()
+        for (buffer, time) in try await decode(clip) {
+            guard let frame = tracker.frame(buffer, time: time) else { continue }
+            if recognizer.append(frame), live { _ = await next.next() }
         }
         if live { #expect(partials >= 2) }
         if loseFocus { #expect(chunks.count == 1) }
@@ -175,19 +179,19 @@ struct RecognitionTests {
     }
 
     @Test func englishVideo() async throws {
-        let text = try await transcribe(.english, live: true).lowercased()
+        let text = try await transcribe(.english).lowercased()
         #expect(text.contains("part of the paradise papers"))
         #expect(text.contains("this weekend"))
     }
 
     @Test func spanishVideo() async throws {
-        let text = try await transcribe(.spanish, live: true).lowercased()
+        let text = try await transcribe(.spanish).lowercased()
         #expect(text.contains("español"))
-        #expect(text.contains("honduras"))
+        #expect(text.contains("soy de honduras"))
     }
 
     @Test func aChangeOfFocusKeepsOnlyTheFinalUnwrittenWords() async throws {
-        let text = try await transcribe(.english, live: true, loseFocus: true)
+        let text = try await transcribe(.english, loseFocus: true)
         #expect(text == "So this is part of the paradise papers that came out this weekend")
     }
 

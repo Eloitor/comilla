@@ -180,7 +180,7 @@ final class TextTarget {
     init(
         element: any TextElement,
         currentFocus: @escaping () -> (any TextElement)?,
-        secureInputEnabled: @escaping () -> Bool = { IsSecureEventInputEnabled() },
+        secureInputEnabled: @escaping () -> Bool,
         settleDelays: [Duration] = [.milliseconds(10), .milliseconds(20), .milliseconds(50), .milliseconds(120)]
     ) {
         self.element = element
@@ -199,7 +199,10 @@ final class TextTarget {
         }
     }
 
-    static func capture(using focus: @escaping () -> (any TextElement)?) async -> TextTarget? {
+    static func capture(
+        secureInputEnabled: @escaping () -> Bool = { IsSecureEventInputEnabled() },
+        using focus: @escaping () -> (any TextElement)?
+    ) async -> TextTarget? {
         var element = focus()
         if element == nil {
             // WebKit can build its Accessibility tree after the first request.
@@ -207,7 +210,7 @@ final class TextTarget {
             element = focus()
         }
         guard let element else { return nil }
-        let target = TextTarget(element: element, currentFocus: focus)
+        let target = TextTarget(element: element, currentFocus: focus, secureInputEnabled: secureInputEnabled)
         guard target.isUsable(element) else { return nil }
         return target
     }

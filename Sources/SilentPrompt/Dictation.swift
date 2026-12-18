@@ -171,7 +171,8 @@ final class Dictation {
                 guard !Task.isCancelled else { return }
                 let message = switch error {
                 case is Camera.Failure: "Camera unavailable"
-                case Recognizer.Failure.noMotion: "No lip movement"
+                case Recognizer.Failure.noMotion:
+                    lastPreview.isFinite ? "No lip movement" : "Face not visible"
                 case Recognizer.Failure.noWords: "No words recognized"
                 case Recognizer.Failure.noMatch: "No clear phrase match"
                 case Recognizer.Failure.tooLong: "Try a shorter phrase"

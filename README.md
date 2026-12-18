@@ -1,57 +1,58 @@
 # Silent Prompt
 
-Use a Mac camera to type with lip movements. Choose **English** or **Español**. Recognition runs on the Mac. The app does not open the microphone.
+Type with your lips in **English** or **Español**. Silent Prompt uses the Mac camera. It reads lip movements on this Mac and types directly into the selected field. It does not use a microphone or the clipboard.
 
-This is an experimental tool for private study. Lip reading can miss words or produce a different sentence. Always check the text. See [test results](#test-results) and [model terms](#models-and-terms).
+Lip reading is experimental. The model can miss words or predict a different sentence. Check the text before you send it. Use this build for private study. See [test results](#test-results) and [model terms](#models-and-terms).
 
-## Dictate
+## Start dictation
 
-1. Open **Silent Prompt**. Click the mouth icon in the menu bar to reopen the window.
-2. Select a language. The app remembers your choice.
-3. For automatic insertion, click **Enable**. Allow **Silent Prompt** in **System Settings → Privacy & Security → Accessibility**. You can also leave access off to review and copy the result.
-4. Click in a text field. Select any text you want to replace.
-5. Press **⌘P**. Allow camera access the first time.
-6. Face the camera in good light. Wait for the mouth preview. Mouth one short sentence at a natural pace.
-7. Press **⌘P** again. The camera stops. The app then reads the clip and shows the result.
+1. Open **Silent Prompt** and choose a language.
+2. Click **Enable direct typing**. In **System Settings → Privacy & Security → Accessibility**, turn on **Silent Prompt**. If it is missing, add the app from `~/Applications`.
+3. Click in a text field. Select any text you want to replace.
+4. Press **⌘P**. Allow camera access the first time.
+5. Face the camera in good light. Wait for the lip preview. Mouth a short sentence at a natural pace.
+6. Watch the words appear in the field. Pause between sentences. Press **⌘P** again to stop the camera and finish the last words.
 
-The shortcut replaces Print while the app runs. Turn off **Use ⌘P to start and stop** to restore Print. To quit, open the window and choose **… → Quit Silent Prompt**.
+The first update replaces selected text. Later updates continue at the new cursor position. Draft words in the floating bar can change as you continue. The app leaves words it has already typed in place. It never presses Return.
 
-- Use **Start dictation** in the window to try a phrase without an external text field.
-- Click **×** to discard a recording. The app stops automatically at two minutes. It cancels if the camera disconnects or it loses the face for 12 seconds.
-- Turn off **Insert at the cursor** to review text first. The app also keeps text for review if the original field or selection changes, or the field blocks insertion.
-- Click **Open** on the floating indicator to edit or copy the last result. Edits here do not change text the app already inserted.
-- The app never presses Return. It changes the clipboard only when you click **Copy**.
+- **Change of focus.** If the field or cursor changes, Silent Prompt stops typing. Press **⌘P** to finish. Click the field you want, then click **Insert** in the floating bar. Only the remaining words go into that field. If the bar closes, open the window from the menu bar and choose **Insert in a field…**.
+- **Start from the window.** Click **Start dictation**. Click a field, then click **Start** in the floating bar.
+- **Try the camera.** Click **Preview** to try dictation inside the app. Preview needs only camera access. To send the result to another app, enable direct typing and use **Insert in a field…**.
+- **Cancel.** Click **×** to discard the remaining words. Words already in the field stay there. The app stops at two minutes. It cancels if the camera disconnects or it loses sight of the face for 12 seconds.
+- **Restore Print.** The app takes over **⌘P** while the shortcut is on. Turn off **Shortcut** to restore Print. To quit, open the menu bar icon and choose **… → Quit Silent Prompt**.
 
 ## Use saved phrases
 
-For repeated prompts, click **Phrases**. Enter one phrase per line. Use distinct phrases that take less than ten seconds to say. Spell out numbers. Click **Save** with **Match only these phrases** on.
+For repeated prompts, click **Saved phrases**. Enter one phrase per line. Use distinct phrases that take less than ten seconds to say. Spell out numbers. Click **Save** with **Match only these phrases** on.
 
-The app now compares your mouth movements with the saved lines for the selected language. It returns the original spelling, capitalization and punctuation. It rejects weak or close matches. It can still select the wrong phrase, especially if you mouth something outside the list.
+Mouth one saved phrase. Pause for about a second before the next one. Silent Prompt waits for the pause or the stop command to match a complete phrase. It types the saved spelling, capitalization and punctuation. It skips weak or close matches. It can still select the wrong phrase.
 
 Each language has its own list of up to 50 phrases. Turn off **Match only these phrases** to return to free dictation. Click **Clear** and **Save** to remove a list.
 
-## Privacy and permissions
+## How it works
 
-The app requests Camera when you start dictation. Accessibility is optional. The **…** menu opens the relevant system settings.
+When the app opens, it starts the bundled MLX helper with empty input. This lets macOS check the helper before the first session. The helper exits. The camera stays off.
 
-The camera sends video frames to Apple Vision. The app looks for exactly one face. It keeps 88 × 88 grayscale mouth images in memory and samples them at 25 frames per second. It sends these images to the bundled MLX helper through a local pipe. The helper exits after each dictation. No server, account or network connection is needed at runtime.
+During dictation, the camera sends video frames to Apple Vision. The app looks for exactly one face. It keeps 88 × 88 grayscale mouth images in memory and samples them at 25 frames per second. It sends these images to the helper through a local pipe. The helper loads the selected model once per session.
 
-The app does not save clips or a transcript history. The last result stays in the window until you clear it, start again or quit. It stores your settings and any phrases you explicitly save in local preferences. With automatic insertion on, it reads the focused field to check the selection and the edit. It skips secure fields and secure keyboard input.
+Free dictation starts checking after about 0.8 seconds of movement. It checks again about every 0.4 seconds. The app waits for successive readings to agree before it types. If the model changes a word, the app waits for more context. A pause or stop sends the last words. If the model falls behind, the app skips older drafts and keeps each complete phrase. It splits long stretches of speech near closed lips. Actual delays depend on the Mac and the speaker.
+
+The app needs no server, account or network connection at runtime. It does not save clips or a transcript history. The last result stays in memory until you clear it, start again or quit. It stores settings and saved phrases in local preferences. With Accessibility enabled, it checks the focused field, selection and resulting text. It skips secure fields and secure keyboard input. Some editors do not support direct insertion.
 
 ## Build and run
 
-Use an Apple silicon Mac with macOS 26.2 or later, the Swift 6.3 toolchain, Apple command line tools and [uv](https://docs.astral.sh/uv/). The bundled MLX runtime sets the minimum OS version.
+Use an Apple silicon Mac with macOS 26.2 or later, Swift 6.3 or later, Xcode with Icon Composer support and [uv](https://docs.astral.sh/uv/). The bundled MLX runtime sets the minimum OS version.
 
 ```sh
 Scripts/build.sh
 open ".build/Silent Prompt.app"
 ```
 
-The first build downloads the model files and Python build tools. It checks SHA-256 digests, converts the weights to half precision, builds the Swift app and C++ helper, then signs the bundle locally. Python is only needed for the build. The complete app is about 920 MiB. Move it to `~/Applications` before granting permissions. A new local signature may require you to grant access again.
+The first build downloads the model files and Python build tools. It checks the SHA-256 digests, converts the weights to half precision, builds the Swift app and C++ helper, compiles the layered icon and signs the bundle locally. Python is only needed for the build. The complete app is about 920 MiB. Move it to `~/Applications` before granting permissions. A new local signature may require you to grant access again.
 
 ## Run the checks
 
-Quit the running app first to release ⌘P. Build the bundle before running the video checks. Install FFmpeg for the test clips.
+Quit the running app first to release **⌘P**. Build the bundle before running the video checks. Install FFmpeg for the test clips.
 
 ```sh
 swift test
@@ -59,21 +60,30 @@ Scripts/test.sh
 SILENT_PROMPT_AX_TESTS=1 Scripts/test.sh
 ```
 
-The first command runs local tests. The script also checks CTC decoding and downloads public test videos with pinned checksums. It strips audio before it runs both recognizers. The last command adds a separate Mac text field and a secure field if the test runner has Accessibility access. The tests do not activate the camera or change system permissions.
+The first command runs local tests. The script also checks CTC decoding and downloads public test videos with pinned checksums. It strips audio and uses the original frame timestamps. It waits for each draft so a slow model cannot skip a test case. Both languages must produce multiple updates before stop. The last command adds an isolated Mac text field and a secure field. It needs an unlocked desktop and Accessibility access for the test runner. The tests do not activate the camera or change system permissions.
 
 ## Test results
 
-The following checks used this Mac. These small samples do not predict accuracy for a new speaker.
+The following checks used one Mac. These small samples do not predict accuracy for a new speaker. A muted video shows someone who spoke aloud. A silent clip shows someone who mouthed the words without sound.
 
-| Check | Result |
+| Real-time replay | First words | Updates before stop | Last words after stop |
+| --- | ---: | ---: | ---: |
+| English, 4.0 s clip | 1.22 s | 4 | 0.15 s |
+| Spanish, 5.0 s clip | 3.81 s | 2 | 0.46 s |
+
+These checks used a muted video in place of the camera. The test sent the shortcut events to the app and used a local Mac text view in place of another app. It started the clip three seconds after launch. Times start at the first frame. The English example matched the reference. The Spanish example missed the opening “Y”.
+
+Separate checks used the actual ⌘P shortcut and focused fields in a native Mac app and a Chromium rich-text editor. The app also inserted successive updates in WebKit text areas and rich-text editors.
+
+| Additional recognition checks | Result |
 | --- | --- |
-| Free dictation on a muted English clip | All words matched the reference, ignoring case. |
-| Free dictation on a muted Spanish clip | The opening words were wrong. The rest included “yo soy de Honduras”. |
-| Free dictation on 20 English LRS3 mouth clips | 40 word edits across 132 reference words. |
-| Free dictation on 8 fast Spanish clips from one speaker | 81 word edits across 96 reference words. |
-| Free dictation on 20 silently mouthed English clips from one speaker | Even the best of three crop sizes needed 118 word edits across 154 reference words. |
-| Saved phrases on 68 new silent English clips from four speakers | 43 correct matches, 20 rejected and 5 over the length limit. |
-| Saved phrases on 20 new muted Spanish clips | 17 correct matches and 3 rejected. |
+| 20 English LRS3 clips | 40 word edits across 132 reference words with complete clips. A simulation of live updates needed 39. |
+| 20 muted Spanish clips | 89 edits across 143 reference words with complete clips. A simulation of live updates needed 87. |
+| 63 silently mouthed English clips | 579 edits across 648 reference words with complete clips. A simulation of live updates needed 590. |
+| Saved phrases on 68 silent English clips from four speakers | 43 correct matches, 20 rejected and 5 over the length limit. |
+| Saved phrases on 20 muted Spanish clips | 17 correct matches and 3 rejected. |
+
+The free dictation checks used prepared mouth crops. The simulation compared predictions every ten frames. It left earlier words in place and skipped previews that would arrive after the clip ended. The results show why free dictation needs review, especially for silent speech.
 
 The saved phrase checks included the answer in each list. The English list had 44 entries. The Spanish list had 20. A separate test with each answer removed produced four false matches in 88 trials. The silent English videos show only the lips. Those checks used rescaled and padded crops directly in the recognizer. The full-face video tests used Vision. Neither test measures the user's live camera.
 

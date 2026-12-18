@@ -193,15 +193,22 @@ private func makeTarget(
 
 @MainActor
 struct TextTargetTests {
-    @Test func capturesWebFieldThatAppearsAfterFirstRequest() async {
+    @Test(arguments: [false, true])
+    func capturesWebFieldThatAppearsAfterFirstRequest(secure: Bool) async {
         let field = FakeElement()
         var requests = 0
-        let target = await TextTarget.capture {
+        let target = await TextTarget.capture(secureInputEnabled: { secure }) {
             requests += 1
             return requests == 1 ? nil : field
         }
-        #expect(await target?.insert("Ready") == true)
-        #expect(field.attributes[kAXValueAttribute] == "Ready")
+        #expect(requests == 2)
+        if secure {
+            #expect(target == nil)
+            #expect(field.writes.isEmpty)
+        } else {
+            #expect(await target?.insert("Ready") == true)
+            #expect(field.attributes[kAXValueAttribute] == "Ready")
+        }
     }
 
     @Test func prefersSelectedTextAndReplacesSelection() async {

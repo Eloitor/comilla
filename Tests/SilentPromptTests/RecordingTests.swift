@@ -142,8 +142,20 @@ struct LiveWordsTests {
         var words = LiveWords()
         #expect(words.update("Vamos por la", final: false).isEmpty)
         #expect(words.update("Vamos en el tren", final: false).isEmpty)
-        #expect(words.update("Vamos en el tren de", final: false) == "Vamos en el")
-        #expect(words.update("Vamos en el tren de mañana", final: true) == "tren de mañana")
+        #expect(words.update("Vamos en el tren de", final: false) == "Vamos")
+        #expect(words.update("Vamos en el tren de mañana", final: false) == "en el tren")
+        #expect(words.update("Vamos en el tren de mañana", final: true) == "de mañana")
+    }
+
+    @Test func identicalDraftsDoNotConfirmAChangedWord() {
+        var words = LiveWords()
+        _ = words.update("I need a", final: false)
+        #expect(words.update("I need a car", final: false) == "I need")
+        #expect(words.update("I need a card for", final: false) == "a")
+        #expect(words.update("I need a card for", final: false).isEmpty)
+        #expect(words.update("I need a card for tomorrow", final: false).isEmpty)
+        #expect(words.draft == "card for tomorrow")
+        #expect(words.update("I need a car for tomorrow", final: true) == "car for tomorrow")
     }
 
     @Test func insertedOrRemovedWordsDoNotRepeatTheLastTypedWord() {

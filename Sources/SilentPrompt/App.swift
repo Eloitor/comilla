@@ -25,6 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         configureMenus()
+        Task { await Recognizer.prepare(language: state.language) }
         state.setShortcut(!UserDefaults.standard.bool(forKey: "shortcutOff"))
         state.refreshAccess()
         state.changed = { [weak self] in self?.updateStatus() }
