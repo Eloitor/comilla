@@ -6,6 +6,16 @@ nonisolated enum Language: String, CaseIterable {
 
     var title: String { self == .english ? "English" : "Español" }
 
+    static func installed(in folder: URL) -> [Language] {
+        allCases.filter { language in
+            ["txt", "safetensors"].allSatisfy { ext in
+                let file = folder.appending(path: "\(language.rawValue).\(ext)")
+                let attributes = try? file.resourceValues(forKeys: [.fileSizeKey])
+                return (attributes?.fileSize ?? 0) > 0
+            }
+        }
+    }
+
     func format(_ output: String, capitalize: Bool = true) -> String {
         var words = output.split(whereSeparator: \.isWhitespace).map { $0.lowercased() }
         guard !words.isEmpty else { return "" }

@@ -24,6 +24,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        guard !state.languages.isEmpty else {
+            let alert = NSAlert()
+            alert.messageText = "Comilla needs a language model"
+            alert.informativeText = "Run Scripts/install.sh in the Comilla source folder, then open the installed app."
+            alert.runModal()
+            NSApp.terminate(nil)
+            return
+        }
         configureMenus()
         Task { await Recognizer.prepare(language: state.language) }
         let defaults = UserDefaults.standard

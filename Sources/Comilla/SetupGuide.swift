@@ -166,7 +166,7 @@ struct SetupGuide: View {
     @ViewBuilder private var supplement: some View {
         switch step {
         case .camera:
-            LanguagePicker(selection: $state.language)
+            LanguagePicker(state: state)
         case .typing where !state.hasAccess:
             Button("Already on or can’t find Comilla?") { state.setup = .repair }
                 .buttonStyle(.plain).underline()

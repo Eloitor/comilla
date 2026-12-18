@@ -5,6 +5,23 @@ import Testing
 
 @MainActor
 struct SetupTests {
+    @Test func pickerRequiresBothFilesAndSelectsTheInstalledLanguage() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try Data("token".utf8).write(to: folder.appending(path: "es.txt"))
+        try Data().write(to: folder.appending(path: "es.safetensors"))
+        #expect(Language.installed(in: folder).isEmpty)
+        try Data([1]).write(to: folder.appending(path: "es.safetensors"))
+        let state = Dictation(languages: Language.installed(in: folder))
+        #expect(state.languages == [.spanish])
+        #expect(state.language == .spanish && state.phrases.language == .spanish)
+        try Data([1]).write(to: folder.appending(path: "en.safetensors"))
+        #expect(Language.installed(in: folder) == [.spanish])
+        try Data("hello".utf8).write(to: folder.appending(path: "en.txt"))
+        #expect(Language.installed(in: folder) == [.english, .spanish])
+    }
+
     @Test(arguments: [AVAuthorizationStatus.notDetermined, .denied, .restricted])
     func cameraComesFirst(status: AVAuthorizationStatus) {
         #expect(SetupStep.first(camera: status, typing: false) == .camera)

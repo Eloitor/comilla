@@ -133,11 +133,15 @@ private func correlation(_ a: Data, _ b: Data) -> Double {
     }
 }
 
-private nonisolated let checkModels = ProcessInfo.processInfo.environment["SILENT_PROMPT_MODEL_TESTS"] == "1"
+private nonisolated let checkModels = ProcessInfo.processInfo.environment["COMILLA_MODEL_TESTS"] == "1"
+private let contents = build.appending(path: "Comilla.app/Contents")
+private let installed = Language.installed(in: contents.appending(path: "Resources/Models"))
 
 @Suite(.serialized, .enabled(if: checkModels), .timeLimit(.minutes(1)))
 struct RecognitionTests {
-    private let contents = build.appending(path: "Comilla.app/Contents")
+    @Test func appContainsModels() {
+        #expect(!installed.isEmpty)
+    }
 
     @MainActor private func transcribe(_ language: Language, phrases: Phrases? = nil,
                                        loseFocus: Bool = false) async throws -> String {
@@ -178,24 +182,24 @@ struct RecognitionTests {
         return chunks.joined(separator: " ")
     }
 
-    @Test func englishVideo() async throws {
+    @Test(.enabled(if: installed.contains(.english))) func englishVideo() async throws {
         let text = try await transcribe(.english).lowercased()
         #expect(text.contains("part of the paradise papers"))
         #expect(text.contains("this weekend"))
     }
 
-    @Test func spanishVideo() async throws {
+    @Test(.enabled(if: installed.contains(.spanish))) func spanishVideo() async throws {
         let text = try await transcribe(.spanish).lowercased()
         #expect(text.contains("español"))
         #expect(text.contains("soy de honduras"))
     }
 
-    @Test func aChangeOfFocusKeepsOnlyTheFinalUnwrittenWords() async throws {
+    @Test(.enabled(if: installed.contains(.english))) func aChangeOfFocusKeepsOnlyTheFinalUnwrittenWords() async throws {
         let text = try await transcribe(.english, loseFocus: true)
         #expect(text == "So this is part of the paradise papers that came out this weekend")
     }
 
-    @MainActor @Test func aPauseSendsOneSavedPhraseAndStopSendsTheNext() async throws {
+    @MainActor @Test(.enabled(if: installed.contains(.english))) func aPauseSendsOneSavedPhraseAndStopSendsTheNext() async throws {
         let phrase = "So this is part of the Paradise Papers that came out this weekend."
         let list = Phrases(.english, text: phrase + "\nCall me later.", enabled: true)
         let recognizer = Recognizer(language: .english, phrases: list, contents: contents)
@@ -236,11 +240,15 @@ struct RecognitionTests {
         ¿Cuándo vienes para acá?
         Yo también estoy aprendiendo español.
         """, enabled: true)
-        #expect(try await transcribe(.english, phrases: english) == english.lines[1])
-        #expect(try await transcribe(.spanish, phrases: spanish) == spanish.lines[0])
+        if installed.contains(.english) {
+            #expect(try await transcribe(.english, phrases: english) == english.lines[1])
+        }
+        if installed.contains(.spanish) {
+            #expect(try await transcribe(.spanish, phrases: spanish) == spanish.lines[0])
+        }
     }
 
-    @Test func unrelatedPhrasesGiveNoMatch() async {
+    @Test(.enabled(if: installed.contains(.english))) func unrelatedPhrasesGiveNoMatch() async {
         let unrelated = Phrases(.english, text: "It's time for lunch.\nOpen the window.", enabled: true)
         await #expect(throws: Recognizer.Failure.noMatch) {
             _ = try await transcribe(.english, phrases: unrelated)

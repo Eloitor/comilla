@@ -611,9 +611,9 @@ struct TextTargetTests {
 
 /// Opt-in: it compiles and opens a small window for a few seconds. It reads the
 /// scratch app's own focus, so it does not need to take keyboard focus.
-/// Run with `SILENT_PROMPT_AX_TESTS=1 swift test`. It needs Accessibility access
+/// Run with `COMILLA_AX_TESTS=1 swift test`. It needs Accessibility access
 /// for the test runner and changes no TCC settings.
-private nonisolated let axTestsEnabled = ProcessInfo.processInfo.environment["SILENT_PROMPT_AX_TESTS"] == "1"
+private nonisolated let axTestsEnabled = ProcessInfo.processInfo.environment["COMILLA_AX_TESTS"] == "1"
 
 private let scratchAppSource = """
 import AppKit

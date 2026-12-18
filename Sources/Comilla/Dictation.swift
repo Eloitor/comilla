@@ -19,6 +19,7 @@ final class Dictation {
         var active: Bool { self == .starting || self == .recording || self == .reading }
     }
 
+    let languages: [Language]
     var language: Language {
         didSet {
             UserDefaults.standard.set(language.rawValue, forKey: "language")
@@ -28,8 +29,10 @@ final class Dictation {
     private(set) var phrases: Phrases
     var editingPhrases = false
 
-    init() {
-        let selected = Language(rawValue: UserDefaults.standard.string(forKey: "language") ?? "") ?? .english
+    init(languages: [Language] = Language.installed(in: Bundle.main.bundleURL.appending(path: "Contents/Resources/Models"))) {
+        self.languages = languages
+        let preferred = UserDefaults.standard.string(forKey: "language")
+        let selected = languages.first { $0.rawValue == preferred } ?? languages.first ?? .english
         language = selected
         phrases = Phrases(selected)
     }

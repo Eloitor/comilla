@@ -1,46 +1,86 @@
 #!/bin/bash
+# Build the app in a staging directory so a failed build keeps the last working copy.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-app=".build/Comilla.app"
-contents="$app/Contents"
-mkdir -p "$contents"/{MacOS,Resources/Models,Frameworks}
 
+usage='Usage: Scripts/build.sh [both|auto|en|es]'
+case "${1:-both}" in
+    both|auto|en|es) mode=${1:-both} ;;
+    -h|--help) echo "$usage"; exit 0 ;;
+    *) echo "$usage" >&2; exit 2 ;;
+esac
+if (( $# > 1 )); then echo "$usage" >&2; exit 2; fi
+if [[ "$(uname -s)" != Darwin || "$(uname -m)" != arm64 ]]; then
+    echo "Use a native Terminal on an Apple silicon Mac." >&2
+    exit 1
+fi
+minimum=$(plutil -extract LSMinimumSystemVersion raw -o - Resources/Info.plist)
+IFS=. read -r major minor _ <<< "$(sw_vers -productVersion)"
+IFS=. read -r required_major required_minor <<< "$minimum"
+if (( major < required_major || (major == required_major && minor < required_minor) )); then
+    echo "Comilla needs macOS $minimum or later." >&2
+    exit 1
+fi
+if ! xcrun --find actool >/dev/null 2>&1 || ! xcodebuild -version >/dev/null 2>&1; then
+    echo "Install Xcode 26.4 or later. Open it once and select its Command Line Tools." >&2
+    exit 1
+fi
+if ! command -v uv >/dev/null; then
+    echo "Install uv first. See https://docs.astral.sh/uv/getting-started/installation/" >&2
+    exit 1
+fi
+
+echo "Building Comilla $(plutil -extract CFBundleShortVersionString raw -o - Resources/Info.plist)"
+echo "The models have separate terms for research and private study. See docs/models.md."
+swift package describe >/dev/null
 if [[ ! -x .venv/bin/python ]]; then
     uv venv --python 3.12 .venv
 fi
-uv pip install --python .venv/bin/python torch==2.8.0 numpy==2.2.6 safetensors==0.8.0 mlx==0.33.0
-for asset in .build/models/{en,es}.{txt,safetensors}; do
-    if [[ ! -s "$asset" || Scripts/models.py -nt "$asset" ]]; then
-        .venv/bin/python Scripts/models.py
-        break
-    fi
-done
+MACOSX_DEPLOYMENT_TARGET="$minimum" uv pip install --python .venv/bin/python --only-binary=:all: \
+    --require-hashes -r Scripts/requirements.txt
 
+app=".build/Comilla.app"
+mkdir -p .build
+models=$(.venv/bin/python Scripts/models.py "$mode" \
+    --reuse-from "${COMILLA_MODEL_SOURCE:-$app/Contents/Resources/Models}")
+read -r -a languages <<< "$models"
+echo "Bundling models: $models"
 swift build -c release
+stage=$(mktemp -d .build/package.XXXXXX)
+trap 'rm -rf "$stage"' EXIT
+contents="$stage/Comilla.app/Contents"
+mkdir -p "$contents"/{MacOS,Resources/Models,Frameworks}
 cp "$(swift build -c release --show-bin-path)/Comilla" "$contents/MacOS/"
 cp Resources/Info.plist "$contents/"
 cp -R Resources/Licenses "$contents/Resources/"
-cp -c .build/models/{en,es}.{txt,safetensors} "$contents/Resources/Models/"
+cp LICENSE "$contents/Resources/Licenses/Comilla.txt"
+for language in "${languages[@]}"; do
+    cp -c ".build/models/$language".{txt,safetensors} "$contents/Resources/Models/"
+done
 
 mlx="$(.venv/bin/python -c 'import mlx.core as m, pathlib; print(pathlib.Path(m.__file__).parent)')"
 cp -c "$mlx"/lib/{libmlx.dylib,libjaccl.dylib} "$contents/Frameworks/"
 # MLX looks beside its dynamic library. Keep the Metal data in signed resources.
 cp -c "$mlx/lib/mlx.metallib" "$contents/Resources/"
 ln -sfn ../Resources/mlx.metallib "$contents/Frameworks/mlx.metallib"
-clang++ -O3 -std=c++20 -mmacosx-version-min=26.2 -I"$mlx/include" -L"$mlx/lib" \
+clang++ -O3 -std=c++20 "-mmacosx-version-min=$minimum" -I"$mlx/include" -L"$mlx/lib" \
     -Wl,-rpath,@executable_path/../Frameworks -lmlx Engine/*.cpp -o "$contents/MacOS/lipread"
 cp Resources/ComillaMark.svg "$contents/Resources/"
-# actool can reuse its working directory across builds in different worktrees.
 xcrun actool "$PWD/Resources/Comilla.icon" --compile "$PWD/$contents/Resources" \
-    --platform macosx --target-device mac --minimum-deployment-target 26.2 \
-    --app-icon Comilla --output-partial-info-plist "$PWD/.build/Icon.plist" \
+    --platform macosx --target-device mac --minimum-deployment-target "$minimum" \
+    --app-icon Comilla --output-partial-info-plist "$PWD/$stage/Icon.plist" \
     --output-format human-readable-text --warnings --notices
 for asset in "$contents"/Resources/{Assets.car,Comilla.icns}; do
     [[ -s "$asset" ]] || { echo "Missing icon asset: $asset" >&2; exit 1; }
 done
 
-for file in "$contents"/Frameworks/*.dylib "$contents/MacOS/lipread" "$app"; do
+for file in "$contents"/Frameworks/*.dylib "$contents/MacOS/lipread" "$stage/Comilla.app"; do
     codesign --force --sign - "$file"
 done
-codesign --verify --deep --strict "$app"
+codesign --verify --deep --strict "$stage/Comilla.app"
+if [[ -e "$app" ]]; then mv "$app" "$stage/previous.app"; fi
+if ! mv "$stage/Comilla.app" "$app"; then
+    if [[ -e "$stage/previous.app" ]]; then mv "$stage/previous.app" "$app"; fi
+    exit 1
+fi
 echo "Built $app"

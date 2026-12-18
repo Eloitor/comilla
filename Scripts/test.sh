@@ -2,11 +2,25 @@
 # Run after build.sh. The public test clips have no audio track after conversion.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+if [[ ! -x .build/Comilla.app/Contents/MacOS/lipread || ! -x .venv/bin/python ]]; then
+    echo "Run Scripts/build.sh auto before the video tests." >&2
+    exit 1
+fi
+if ! command -v ffmpeg >/dev/null; then
+    echo "Install FFmpeg first. See CONTRIBUTING.md." >&2
+    exit 1
+fi
+.venv/bin/python -m unittest discover -s Tests -p 'test_*.py'
 mkdir -p .build/fixtures
 (
     cd .build/fixtures
     fetch() {
-        if [[ ! -f "$1" ]]; then curl --retry 3 -fLsS "$2" -o "$1"; fi
+        if [[ ! -f "$1" ]]; then
+            curl --retry 3 -fLsS --proto '=https' "$2" -o "$1.part"
+            printf '%s  %s\n' "$3" "$1.part" | shasum -a 256 -c -
+            mv "$1.part" "$1"
+            return
+        fi
         printf '%s  %s\n' "$3" "$1" | shasum -a 256 -c -
     }
     fetch face.gif https://download.pytorch.org/torchaudio/doc-assets/avsr/original.gif \
@@ -21,4 +35,4 @@ mkdir -p .build/fixtures
 )
 clang++ -std=c++20 -IEngine Tests/BeamTests.cpp -o .build/beam-tests
 .build/beam-tests
-SILENT_PROMPT_MODEL_TESTS=1 swift test
+COMILLA_MODEL_TESTS=1 swift test

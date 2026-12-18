@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "Comilla",
-    platforms: [.macOS(.v15)],
+    platforms: [.macOS("26.2")],
     targets: [
         .executableTarget(
             name: "Comilla",
