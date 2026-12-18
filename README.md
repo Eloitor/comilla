@@ -51,6 +51,8 @@ open ".build/Silent Prompt.app"
 
 The first build downloads the model files and Python build tools. It checks the SHA-256 digests, converts the weights to half precision, builds the Swift app and C++ helper, compiles the layered icon and signs the bundle locally. Python is only needed for the build. The complete app is about 920 MiB. Move it to `~/Applications` before granting permissions. A new local signature may require you to grant access again.
 
+If Accessibility is on but the updated app still shows **Enable direct typing**, the permission can belong to the [previous local build](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements). In **System Settings → Privacy & Security → Accessibility**, select only **Silent Prompt**. Click **−**. Click **+** and choose `~/Applications/Silent Prompt.app`. Turn its switch on. Reopen the app window. Check for **Start dictation** or **Insert in a field…**.
+
 ## Run the checks
 
 Quit the running app first to release both shortcuts. Build the bundle before running the video checks. Install FFmpeg for the test clips.
