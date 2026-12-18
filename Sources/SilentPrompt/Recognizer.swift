@@ -1,7 +1,7 @@
 import Foundation
 
 nonisolated struct Recognizer: Sendable {
-    enum Failure: Error { case noMotion, noWords, engine }
+    enum Failure: Error { case noMotion, noWords, noMatch, tooLong, engine }
     let contents: URL
 
     init(contents: URL = Bundle.main.bundleURL.appending(path: "Contents")) {
@@ -9,13 +9,23 @@ nonisolated struct Recognizer: Sendable {
     }
 
     @concurrent
-    func transcribe(_ recording: Recording, language: Language) async throws -> String {
-        let segments = recording.sequences()
+    func transcribe(_ recording: Recording, language: Language, phrases: Phrases? = nil) async throws -> String {
+        var segments = recording.sequences()
         guard !segments.isEmpty else { throw Failure.noMotion }
+        let model = contents.appending(path: "Resources/Models/\(language.rawValue)")
         let process = Process()
         let input = Pipe(), output = Pipe()
         process.executableURL = contents.appending(path: "MacOS/lipread")
-        process.arguments = [contents.appending(path: "Resources/Models/\(language.rawValue)").path]
+        var header = Data()
+        if let phrases, phrases.enabled {
+            guard phrases.language == language else { throw Failure.noMatch }
+            // Treat a pause inside a phrase as part of one utterance.
+            guard segments.reduce(0, { $0 + $1.count }) <= 250 * MouthFrame.side * MouthFrame.side
+            else { throw Failure.tooLong }
+            segments = [Data(segments.joined())]
+            header = try phrases.header(vocabulary: model.appendingPathExtension("txt"))
+        }
+        process.arguments = header.isEmpty ? [model.path] : [model.path, "--phrases"]
         process.standardInput = input
         process.standardOutput = output
         let writer = input.fileHandleForWriting
@@ -32,6 +42,7 @@ nonisolated struct Recognizer: Sendable {
 
         return try await withTaskCancellationHandler {
             var words = [String]()
+            if !header.isEmpty { try writer.write(contentsOf: header) }
             for segment in segments {
                 try Task.checkCancellation()
                 var count = UInt32(segment.count / (MouthFrame.side * MouthFrame.side)).littleEndian
@@ -48,6 +59,11 @@ nonisolated struct Recognizer: Sendable {
             try writer.close()
             process.waitUntilExit()
             guard process.terminationStatus == 0 else { throw Failure.engine }
+            if let phrases, phrases.enabled {
+                guard let line = words.first, let i = Int(line.trimmingCharacters(in: .newlines)),
+                      phrases.lines.indices.contains(i) else { throw Failure.noMatch }
+                return phrases.lines[i]
+            }
             let text = language.format(words.joined(separator: " "))
             guard !text.isEmpty else { throw Failure.noWords }
             return text

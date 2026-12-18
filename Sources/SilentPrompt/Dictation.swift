@@ -10,9 +10,26 @@ final class Dictation {
         var active: Bool { self == .starting || self == .recording || self == .reading }
     }
 
-    var language = Language(rawValue: UserDefaults.standard.string(forKey: "language") ?? "") ?? .english {
-        didSet { UserDefaults.standard.set(language.rawValue, forKey: "language") }
+    var language: Language {
+        didSet {
+            UserDefaults.standard.set(language.rawValue, forKey: "language")
+            phrases = Phrases(language)
+        }
     }
+    private(set) var phrases: Phrases
+    var editingPhrases = false
+
+    init() {
+        let selected = Language(rawValue: UserDefaults.standard.string(forKey: "language") ?? "") ?? .english
+        language = selected
+        phrases = Phrases(selected)
+    }
+
+    func save(_ list: Phrases) {
+        list.save()
+        phrases = list
+    }
+
     var autoInsert = !UserDefaults.standard.bool(forKey: "reviewOnly") {
         didSet { UserDefaults.standard.set(!autoInsert, forKey: "reviewOnly") }
     }
@@ -39,6 +56,8 @@ final class Dictation {
     @ObservationIgnored private var lastPreview = -Double.infinity
     @ObservationIgnored private var lastFrame = ContinuousClock.now
     @ObservationIgnored private var lastFace = ContinuousClock.now
+
+    var mode: String { phrases.enabled ? "\(language.title)  ·  Phrases" : language.title }
 
     var status: String {
         switch phase {
@@ -74,6 +93,7 @@ final class Dictation {
     }
 
     func toggle() {
+        guard !editingPhrases else { return }
         switch phase {
         case .starting: cancel()
         case .recording: stop()
@@ -161,7 +181,7 @@ final class Dictation {
             await camera.stop()
             guard !Task.isCancelled else { return }
             do {
-                let text = try await Recognizer().transcribe(sample, language: language)
+                let text = try await Recognizer().transcribe(sample, language: language, phrases: phrases)
                 try Task.checkCancellation()
                 transcript = text
                 let inserted = AXIsProcessTrusted() && target?.insert(text) == true
@@ -173,6 +193,8 @@ final class Dictation {
                 switch error {
                 case Recognizer.Failure.noMotion: phase = .problem("No lip movement")
                 case Recognizer.Failure.noWords: phase = .problem("No words recognized")
+                case Recognizer.Failure.noMatch: phase = .problem("No clear phrase match")
+                case Recognizer.Failure.tooLong: phase = .problem("Try a shorter phrase")
                 default: phase = .problem("Couldn’t read this clip")
                 }
             }

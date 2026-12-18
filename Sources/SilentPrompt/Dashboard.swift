@@ -37,10 +37,18 @@ struct Dashboard: View {
             .frame(height: 182)
             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
 
-            Picker("Language", selection: $state.language) {
-                ForEach(Language.allCases, id: \.self) { Text($0.title).tag($0) }
+            HStack(spacing: 10) {
+                Picker("Language", selection: $state.language) {
+                    ForEach(Language.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .labelsHidden().pickerStyle(.segmented)
+                Button { state.editingPhrases = true } label: {
+                    Label("Phrases", systemImage: state.phrases.enabled ? "checkmark.circle.fill" : "text.quote")
+                }
+                .accessibilityValue(state.phrases.enabled ? "On" : "Off")
+                .help("Save phrases you use often")
             }
-            .labelsHidden().pickerStyle(.segmented).controlSize(.large).disabled(state.phase.active)
+            .controlSize(.large).disabled(state.phase.active)
 
             VStack(alignment: .leading, spacing: 12) {
                 if state.cameraBlocked {
@@ -102,6 +110,7 @@ struct Dashboard: View {
         .frame(width: 396)
         .ignoresSafeArea(.container, edges: .top)
         .tint(teal)
+        .sheet(isPresented: $state.editingPhrases) { PhraseEditor(state: state) }
         .onChange(of: state.phase) { _, _ in copied = false }
         .onChange(of: state.transcript) { _, _ in copied = false }
     }
@@ -162,6 +171,70 @@ struct Dashboard: View {
     }
 }
 
+private struct PhraseEditor: View {
+    let state: Dictation
+    @State private var draft: String
+    @State private var enabled: Bool
+    @Environment(\.dismiss) private var dismiss
+
+    init(state: Dictation) {
+        self.state = state
+        let list = state.phrases
+        _draft = State(initialValue: list.lines.joined(separator: "\n"))
+        _enabled = State(initialValue: list.enabled || list.lines.isEmpty)
+    }
+
+    var body: some View {
+        let list = Phrases(state.language, text: draft, enabled: enabled)
+        let problem = list.problem
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("My phrases").font(.title2.bold())
+                Spacer()
+                Text(state.language.title).foregroundStyle(.secondary)
+            }
+            Text("Enter one phrase per line. Use distinct phrases that take less than ten seconds to say.")
+                .fixedSize(horizontal: false, vertical: true)
+            TextEditor(text: $draft).font(.body).scrollContentBackground(.hidden)
+                .padding(8).frame(height: 148)
+                .background(Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+                .overlay { RoundedRectangle(cornerRadius: 10).stroke(.quaternary) }
+                .overlay(alignment: .topLeading) {
+                    if draft.isEmpty {
+                        Text(state.language == .english ? "I’ll be right back.\nCan I call you later?" :
+                            "Vuelvo enseguida.\n¿Te puedo llamar luego?")
+                            .foregroundStyle(.tertiary).padding(.horizontal, 13).padding(.top, 8)
+                            .allowsHitTesting(false).accessibilityHidden(true)
+                    }
+                }
+                .accessibilityLabel("Phrases")
+            HStack(alignment: .firstTextBaseline) {
+                Text(problem ?? "Saved on this Mac only.")
+                    .foregroundStyle(problem == nil ? Color.secondary : .orange)
+                Spacer()
+                Text("\(list.lines.count) / 50").monospacedDigit().foregroundStyle(.secondary)
+            }
+            .font(.callout)
+            HStack {
+                Text("Match only these phrases")
+                Spacer()
+                Toggle("Match only these phrases", isOn: $enabled)
+                    .labelsHidden().toggleStyle(.switch).disabled(list.lines.isEmpty)
+            }
+            Text("Turn this off for free dictation. Clear the list and save to delete your phrases.")
+                .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Button("Clear") { draft = "" }.disabled(draft.isEmpty)
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Save") { state.save(list); dismiss() }
+                    .keyboardShortcut(.defaultAction).disabled(problem != nil)
+            }
+        }
+        .padding(22).frame(width: 368).tint(teal)
+    }
+}
+
 private struct ActionStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.foregroundStyle(.white)
@@ -179,7 +252,7 @@ private struct Viewfinder: View {
                 Label(state.phase == .recording ? "Camera on" : "Camera off",
                       systemImage: state.phase == .recording ? "video.fill" : "video.slash")
                 Spacer()
-                Text(state.phase.active ? duration(state.seconds) : state.language.rawValue.uppercased())
+                Text(state.phase.active ? duration(state.seconds) : state.mode)
                     .monospacedDigit()
             }
             .font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.78))
@@ -215,13 +288,15 @@ private struct Viewfinder: View {
 
     private var hint: String {
         switch state.phase {
-        case .recording: state.preview == nil ? "Keep one face in view." : "Mouth one short sentence at a time."
-        case .starting: "Wait until you can see your lips."
-        case .reading: "The camera is off."
-        default: state.shortcutEnabled && state.hasAccess && state.autoInsert
-            ? "Click a text field, then press ⌘P."
-            : "Face the camera and mouth a short sentence."
+        case .starting: return "Wait until you can see your lips."
+        case .reading: return "The camera is off."
+        case .recording where state.preview == nil: return "Keep one face in view."
+        default: break
         }
+        if state.phrases.enabled { return "Mouth one of your saved phrases." }
+        if state.phase == .recording { return "Mouth one short sentence at a time." }
+        if state.shortcutEnabled && state.hasAccess && state.autoInsert { return "Click a text field, then press ⌘P." }
+        return "Face the camera and mouth a short sentence."
     }
 }
 
@@ -244,7 +319,7 @@ struct Indicator: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(state.status).fontWeight(.semibold)
-                Text(state.phase.active ? "\(state.language.title)  ·  \(duration(state.seconds))"
+                Text(state.phase.active ? "\(state.mode)  ·  \(duration(state.seconds))"
                      : "Silent Prompt").font(.caption).foregroundStyle(mint)
             }
             Spacer()

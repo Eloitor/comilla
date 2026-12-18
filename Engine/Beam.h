@@ -67,5 +67,35 @@ struct Search {
     float finish(const Beam& beam, float eos) const {
         return 0.9f * (beam.decoder + eos) + 0.1f * beam.paths.back().total();
     }
+
+    // Compare the full CTC alignments with the best score at each frame.
+    // Normalize by token count so a short phrase has no automatic advantage.
+    int match(const std::vector<std::vector<int>>& phrases) const {
+        float peak = 0;
+        for (int t = 0; t < frames; ++t) {
+            auto row = ctc + t * size;
+            peak += *std::max_element(row, row + size);
+        }
+        float best = INFINITY, second = INFINITY;
+        int winner = -1;
+        for (int i = 0; i < phrases.size(); ++i) {
+            const auto& ids = phrases[i];
+            if (ids.empty() || ids.size() > frames) continue;
+            Beam beam = start();
+            for (int id : ids) beam = extend(beam, 0, id, 0);
+            float cost = (peak - beam.paths.back().total()) / ids.size();
+            if (cost < best) {
+                second = best;
+                best = cost;
+                winner = i;
+            } else {
+                second = std::min(cost, second);
+            }
+        }
+        // Reject weak and near-tied matches. Scale both thresholds for the
+        // different vocabularies (English subwords and Spanish letters).
+        float scale = std::log(float(size));
+        return best < 0.55f * scale && second - best > 0.06f * scale ? winner : -1;
+    }
 };
 } // namespace lip

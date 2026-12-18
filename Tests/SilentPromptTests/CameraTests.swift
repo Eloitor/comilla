@@ -139,7 +139,7 @@ private nonisolated let checkModels = ProcessInfo.processInfo.environment["SILEN
 struct RecognitionTests {
     private let recognizer = Recognizer(contents: build.appending(path: "Silent Prompt.app/Contents"))
 
-    private func transcribe(_ language: Language) async throws -> String {
+    private func transcribe(_ language: Language, phrases: Phrases? = nil) async throws -> String {
         let clip = build.appending(path: "fixtures/\(language.rawValue).mp4")
         let audio = try await AVURLAsset(url: clip).loadTracks(withMediaType: .audio)
         #expect(audio.isEmpty)
@@ -148,21 +148,43 @@ struct RecognitionTests {
         for (buffer, time) in try await decode(clip) {
             if let frame = tracker.frame(buffer, time: time) { recording.append(frame) }
         }
-        let text = try await recognizer.transcribe(recording, language: language)
+        let text = try await recognizer.transcribe(recording, language: language, phrases: phrases)
         print("\(language.title) clip → \(text)")
-        return text.lowercased()
+        return text
     }
 
     @Test func englishVideo() async throws {
-        let text = try await transcribe(.english)
+        let text = try await transcribe(.english).lowercased()
         #expect(text.contains("part of the paradise papers"))
         #expect(text.contains("this weekend"))
     }
 
     @Test func spanishVideo() async throws {
-        let text = try await transcribe(.spanish)
+        let text = try await transcribe(.spanish).lowercased()
         #expect(text.contains("español"))
         #expect(text.contains("honduras"))
+    }
+
+    @Test func savedPhrasesKeepCapitalizationAndPunctuation() async throws {
+        let english = Phrases(.english, text: """
+        I'll be home this weekend.
+        So this is part of the Paradise Papers that came out this weekend.
+        Can I call you back later?
+        """, enabled: true)
+        let spanish = Phrases(.spanish, text: """
+        Y estoy hablando español. Yo soy de Honduras, para los que no saben qué es Honduras.
+        ¿Cuándo vienes para acá?
+        Yo también estoy aprendiendo español.
+        """, enabled: true)
+        #expect(try await transcribe(.english, phrases: english) == english.lines[1])
+        #expect(try await transcribe(.spanish, phrases: spanish) == spanish.lines[0])
+    }
+
+    @Test func unrelatedPhrasesGiveNoMatch() async {
+        let unrelated = Phrases(.english, text: "It's time for lunch.\nOpen the window.", enabled: true)
+        await #expect(throws: Recognizer.Failure.noMatch) {
+            _ = try await transcribe(.english, phrases: unrelated)
+        }
     }
 
     @Test func stillFaceProducesNoText() async throws {

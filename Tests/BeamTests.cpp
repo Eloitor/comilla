@@ -19,4 +19,14 @@ int main() {
     check(search.finish(a, 0), 6.f / 8);
     check(search.finish(aa, 0), 1.f / 8);
     check(search.extend(aa, 0, 2, 0).score, 0);
+
+    // Two distinct symbols separated by a blank.
+    std::vector<float> clear(3 * 5, lip::impossible);
+    clear[2] = clear[5] = clear[13] = 0;
+    lip::Search phrase{clear.data(), 3, 5};
+    assert(phrase.match({{3, 2}, {2, 3}}) == 1);
+    assert(phrase.match({{3, 2}, {3, 3}}) == -1);
+    assert(phrase.match({{2, 3, 2, 3}, {}}) == -1);
+    clear[12] = -0.01;
+    assert(phrase.match({{2, 2}, {2, 3}}) == -1);
 }
