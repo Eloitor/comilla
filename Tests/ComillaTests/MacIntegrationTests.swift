@@ -2,7 +2,7 @@ import ApplicationServices
 import Carbon.HIToolbox
 import Foundation
 import Testing
-@testable import SilentPrompt
+@testable import Comilla
 
 // MARK: - Shortcut
 

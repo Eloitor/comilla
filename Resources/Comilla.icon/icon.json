@@ -1,0 +1,29 @@
+{
+  "fill": {
+    "solid": "extended-srgb:1.00000,0.90196,0.50196,1.00000"
+  },
+  "groups": [
+    {
+      "layers": [
+        {
+          "image-name": "Comilla.png",
+          "name": "Smiling quotes"
+        }
+      ],
+      "shadow": {
+        "kind": "neutral",
+        "opacity": 0
+      },
+      "specular": false,
+      "translucency": {
+        "enabled": false,
+        "value": 0
+      }
+    }
+  ],
+  "supported-platforms": {
+    "squares": [
+      "macOS"
+    ]
+  }
+}

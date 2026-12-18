@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import SilentPrompt
+@testable import Comilla
 
 extension Recording {
     func sequences() -> [Data] {

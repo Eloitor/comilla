@@ -1,32 +1,32 @@
-# Silent Prompt
+# Comilla
 
-Type with your lips in **English** or **Español**. Silent Prompt uses the Mac camera. It reads lip movements on this Mac and types directly into the selected field. It does not use a microphone or the clipboard.
+Type with your lips in **English** or **Español**. Comilla uses the Mac camera. It reads lip movements on this Mac and types directly into the selected field. It does not use a microphone or the clipboard.
 
 Lip reading is experimental. The model can miss words or predict a different sentence. Check the text before you send it. Use this build for private study. See [test results](#test-results) and [model terms](#models-and-terms).
 
 ## Start dictation
 
-1. Open **Silent Prompt** and choose a language.
-2. Click **Enable direct typing**. In **System Settings → Privacy & Security → Accessibility**, turn on **Silent Prompt**. If it is missing, add the app from `~/Applications`.
+1. Open **Comilla** and choose a language.
+2. Click **Enable direct typing**. In **System Settings → Privacy & Security → Accessibility**, turn on **Comilla**. If it is missing, add the app from `~/Applications`.
 3. Click the field or terminal prompt where you want the words.
 4. Press **Ctrl P** or **⌘P**. Allow camera access the first time.
 5. Face the camera in good light. Wait for the lip preview. Mouth a short sentence at a natural pace.
 6. Watch the words appear in the field. Pause between sentences. Press the shortcut again to stop the camera and finish the last words.
 
-In a text field, the first update replaces selected text. Later updates continue at the new cursor position. In an Orca terminal, the shell or prompt controls the cursor. Put the cursor where you want the text. Leave it there until dictation stops. Silent Prompt never presses Return.
+In a text field, the first update replaces selected text. Later updates continue at the new cursor position. In an Orca terminal, the shell or prompt controls the cursor. Put the cursor where you want the text. Leave it there until dictation stops. Comilla never presses Return.
 
-- **Typing needs Accessibility.** You can start recording before you grant access. Silent Prompt keeps the result in memory. Stop dictation and click **Enable** in the floating bar. Turn on **Silent Prompt** in Accessibility. Return to the field and click **Insert**.
-- **Change of focus.** If the field changes, Silent Prompt stops typing. It also checks the cursor in normal text fields. Press the shortcut to finish. Click the field you want, then click **Insert** in the floating bar. Only the remaining words go into that field. If the bar closes, open the window from the menu bar and choose **Insert in a field…**.
+- **Typing needs Accessibility.** You can start recording before you grant access. Comilla keeps the result in memory. Stop dictation and click **Enable** in the floating bar. Turn on **Comilla** in Accessibility. Return to the field and click **Insert**.
+- **Change of focus.** If the field changes, Comilla stops typing. It also checks the cursor in normal text fields. Press the shortcut to finish. Click the field you want, then click **Insert** in the floating bar. Only the remaining words go into that field. If the bar closes, open the window from the menu bar and choose **Insert in a field…**.
 - **Start from the window.** Click **Start dictation**. Click a field, then click **Start** in the floating bar.
 - **Try the camera.** Click **Preview** to try dictation inside the app. Preview needs only camera access. To send the result to another app, enable direct typing and use **Insert in a field…**.
 - **Cancel.** Click **×** to discard the remaining words. Words already in the field stay there. The app stops at two minutes. It cancels if the camera disconnects or it loses sight of the face for 12 seconds.
-- **Shortcuts.** Turn off **Ctrl P** to restore terminal history. Turn off **⌘P** to restore Print. You can use either shortcut on its own. To quit, open the menu bar icon and choose **… → Quit Silent Prompt**.
+- **Shortcuts.** Turn off **Ctrl P** to restore terminal history. Turn off **⌘P** to restore Print. You can use either shortcut on its own. To quit, open the menu bar icon and choose **… → Quit Comilla**.
 
 ## Use saved phrases
 
 For repeated prompts, click **Saved phrases**. Enter one phrase per line. Use distinct phrases that take less than ten seconds to say. Spell out numbers. Click **Save** with **Match only these phrases** on.
 
-Mouth one saved phrase. Pause for about a second before the next one. Silent Prompt waits for the pause or the stop command to match a complete phrase. It types the saved spelling, capitalization and punctuation. It skips weak or close matches. It can still select the wrong phrase.
+Mouth one saved phrase. Pause for about a second before the next one. Comilla waits for the pause or the stop command to match a complete phrase. It types the saved spelling, capitalization and punctuation. It skips weak or close matches. It can still select the wrong phrase.
 
 Each language has its own list of up to 50 phrases. Turn off **Match only these phrases** to return to free dictation. Click **Clear** and **Save** to remove a list.
 
@@ -46,12 +46,12 @@ Use an Apple silicon Mac with macOS 26.2 or later, Swift 6.3 or later, Xcode wit
 
 ```sh
 Scripts/build.sh
-open ".build/Silent Prompt.app"
+open ".build/Comilla.app"
 ```
 
 The first build downloads the model files and Python build tools. It checks the SHA-256 digests, converts the weights to half precision, builds the Swift app and C++ helper, compiles the layered icon and signs the bundle locally. Python is only needed for the build. The complete app is about 920 MiB. Move it to `~/Applications` before granting permissions. A new local signature may require you to grant access again.
 
-If Accessibility is on but the updated app still shows **Enable direct typing**, the permission can belong to the [previous local build](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements). In **System Settings → Privacy & Security → Accessibility**, select only **Silent Prompt**. Click **−**. Click **+** and choose `~/Applications/Silent Prompt.app`. Turn its switch on. Reopen the app window. Check for **Start dictation** or **Insert in a field…**.
+If Accessibility is on but the updated app still shows **Enable direct typing**, the permission can belong to the [previous local build](https://developer.apple.com/documentation/technotes/tn3127-inside-code-signing-requirements). In **System Settings → Privacy & Security → Accessibility**, select only **Comilla**. Click **−**. Click **+** and choose `~/Applications/Comilla.app`. Turn its switch on. Reopen the app window. Check for **Start dictation** or **Insert in a field…**.
 
 ## Run the checks
 

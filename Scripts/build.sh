@@ -1,7 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-app=".build/Silent Prompt.app"
+app=".build/Comilla.app"
 contents="$app/Contents"
 mkdir -p "$contents"/{MacOS,Resources/Models,Frameworks}
 
@@ -17,7 +17,7 @@ for asset in .build/models/{en,es}.{txt,safetensors}; do
 done
 
 swift build -c release
-cp "$(swift build -c release --show-bin-path)/SilentPrompt" "$contents/MacOS/"
+cp "$(swift build -c release --show-bin-path)/Comilla" "$contents/MacOS/"
 cp Resources/Info.plist "$contents/"
 cp -R Resources/Licenses "$contents/Resources/"
 cp -c .build/models/{en,es}.{txt,safetensors} "$contents/Resources/Models/"
@@ -29,13 +29,13 @@ cp -c "$mlx/lib/mlx.metallib" "$contents/Resources/"
 ln -sfn ../Resources/mlx.metallib "$contents/Frameworks/mlx.metallib"
 clang++ -O3 -std=c++20 -mmacosx-version-min=26.2 -I"$mlx/include" -L"$mlx/lib" \
     -Wl,-rpath,@executable_path/../Frameworks -lmlx Engine/*.cpp -o "$contents/MacOS/lipread"
-cp Resources/SilentPrompt.icon/Assets/LipMark.svg "$contents/Resources/"
+cp Resources/ComillaMark.svg "$contents/Resources/"
 # actool can reuse its working directory across builds in different worktrees.
-xcrun actool "$PWD/Resources/SilentPrompt.icon" --compile "$PWD/$contents/Resources" \
+xcrun actool "$PWD/Resources/Comilla.icon" --compile "$PWD/$contents/Resources" \
     --platform macosx --target-device mac --minimum-deployment-target 26.2 \
-    --app-icon SilentPrompt --output-partial-info-plist "$PWD/.build/Icon.plist" \
+    --app-icon Comilla --output-partial-info-plist "$PWD/.build/Icon.plist" \
     --output-format human-readable-text --warnings --notices
-for asset in "$contents"/Resources/{Assets.car,SilentPrompt.icns}; do
+for asset in "$contents"/Resources/{Assets.car,Comilla.icns}; do
     [[ -s "$asset" ]] || { echo "Missing icon asset: $asset" >&2; exit 1; }
 done
 

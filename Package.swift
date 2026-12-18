@@ -2,13 +2,13 @@
 import PackageDescription
 
 let package = Package(
-    name: "SilentPrompt",
+    name: "Comilla",
     platforms: [.macOS(.v15)],
     targets: [
         .executableTarget(
-            name: "SilentPrompt",
+            name: "Comilla",
             swiftSettings: [.defaultIsolation(MainActor.self)]
         ),
-        .testTarget(name: "SilentPromptTests", dependencies: ["SilentPrompt"])
+        .testTarget(name: "ComillaTests", dependencies: ["Comilla"])
     ]
 )

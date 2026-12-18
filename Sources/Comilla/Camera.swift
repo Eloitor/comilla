@@ -64,8 +64,8 @@ private nonisolated final class CapturePipeline: NSObject, AVCaptureVideoDataOut
 {
     private let session = AVCaptureSession()
     private let output = AVCaptureVideoDataOutput()
-    private let sessionQueue = DispatchQueue(label: "SilentPrompt.Camera.session")
-    private let frameQueue = DispatchQueue(label: "SilentPrompt.Camera.frames", qos: .userInitiated)
+    private let sessionQueue = DispatchQueue(label: "Comilla.Camera.session")
+    private let frameQueue = DispatchQueue(label: "Comilla.Camera.frames", qos: .userInitiated)
     /// Used only on `frameQueue`.
     private let tracker = MouthTracker()
     private let deliver: @Sendable (MouthFrame?) -> Void

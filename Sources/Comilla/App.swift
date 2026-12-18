@@ -45,7 +45,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
-        window.title = "Silent Prompt"
+        window.title = "Comilla"
         window.isMovableByWindowBackground = true
         let panel = NSHostingController(rootView: Dashboard(state: state))
         panel.safeAreaRegions = []
@@ -109,8 +109,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         dismissal?.cancel()
         item.button?.image = state.phase == .recording
             ? NSImage(systemSymbolName: "stop.circle.fill", accessibilityDescription: "Stop dictation")
-            : LipMark.menuIcon
-        item.button?.toolTip = "Silent Prompt · \(state.status)"
+            : ComillaMark.menuIcon
+        item.button?.toolTip = "Comilla · \(state.status)"
         guard state.phase != .idle, !(NSApp.isActive && window.isVisible) else {
             hud.orderOut(nil)
             return
@@ -136,7 +136,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // The accessory app needs the standard Edit menu to handle keyboard shortcuts.
         let menu = NSMenu()
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "Quit Silent Prompt", action: #selector(NSApp.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: "Quit Comilla", action: #selector(NSApp.terminate(_:)), keyEquivalent: "q")
         menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = appMenu
         let edit = NSMenu(title: "Edit")
         for (name, action, key) in [

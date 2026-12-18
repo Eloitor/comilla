@@ -32,7 +32,7 @@ struct Dashboard: View {
     }
 
     private var header: some View {
-        Text("Silent Prompt")
+        Text("Comilla")
             .font(.system(size: 14, weight: .semibold))
             .frame(maxWidth: .infinity, minHeight: 38)
             .overlay(alignment: .trailing) {
@@ -47,7 +47,7 @@ struct Dashboard: View {
                     Button("Camera settings…") { state.openSettings("Camera") }
                     Button("Accessibility settings…") { state.openSettings("Accessibility") }
                     Divider()
-                    Button("Quit Silent Prompt") { NSApp.terminate(nil) }.keyboardShortcut("q")
+                    Button("Quit Comilla") { NSApp.terminate(nil) }.keyboardShortcut("q")
                 } label: {
                     Image(systemName: "ellipsis").font(.system(size: 14, weight: .bold))
                         .frame(width: 28, height: 28).contentShape(Rectangle())
@@ -182,13 +182,15 @@ private struct ActionStyle: ButtonStyle {
 
 private struct Viewfinder: View {
     let state: Dictation
+    @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var hasResult: Bool { !state.phase.active && !state.transcript.isEmpty }
+    private var light: Bool { scheme == .light && !state.phase.active && !hasResult }
 
     var body: some View {
         ZStack {
-            Color(red: 0.077, green: 0.073, blue: 0.072)
+            light ? Color.lemon : .graphite
             if !hasResult {
                 backdrop
                 VStack(spacing: 0) {
@@ -200,8 +202,8 @@ private struct Viewfinder: View {
                             .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                             .overlay { RoundedRectangle(cornerRadius: 20).strokeBorder(.white.opacity(0.18)) }
                     } else {
-                        LipMark().frame(width: 114, height: 84)
-                            .shadow(color: .coral.opacity(0.30), radius: 16)
+                        ComillaMark().frame(width: 84, height: 84)
+                            .foregroundStyle(light ? Color.vermilion : .lemon)
                     }
                     Spacer().frame(height: 14)
                     if state.phase.active && (!state.transcript.isEmpty || !state.draft.isEmpty) {
@@ -210,7 +212,7 @@ private struct Viewfinder: View {
                         Text(state.status).font(.system(size: 21, weight: .semibold)).tracking(-0.45)
                             .lineLimit(1).minimumScaleFactor(0.85)
                         Text(hint).font(.system(size: 13))
-                            .foregroundStyle(.white.opacity(0.72)).padding(.top, 4)
+                            .foregroundStyle(.primary.opacity(0.78)).padding(.top, 4)
                             .multilineTextAlignment(.center).lineLimit(2)
                     }
                     Spacer(minLength: 0)
@@ -221,13 +223,13 @@ private struct Viewfinder: View {
             }
         }
         .overlay(alignment: .top) { topLine }
-        .foregroundStyle(.white)
+        .foregroundStyle(light ? Color.graphite : .white)
         .accessibilityElement(children: .contain)
         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: hasResult)
     }
 
     private var backdrop: some View {
-        RadialGradient(colors: [.coral.opacity(0.16), .clear], center: .init(x: 0.5, y: 0.36),
+        RadialGradient(colors: [.lemon.opacity(0.12), .clear], center: .init(x: 0.5, y: 0.36),
                        startRadius: 3, endRadius: 154)
             .overlay {
                 Canvas { context, size in
@@ -235,11 +237,11 @@ private struct Viewfinder: View {
                         for row in -6...6 {
                             let radius = hypot(Double(column) / 23, Double(row) / 6)
                             guard radius < 1 else { continue }
-                            let alpha = (1 - radius) * (abs(column) < 8 ? 0.14 : 0.34)
+                            let alpha = (1 - radius) * (abs(column) < 6 ? 0.08 : 0.36)
                             let x = size.width / 2 + CGFloat(column * 8)
                             let y = 79 + CGFloat(row * 8)
                             let dot = CGRect(x: x, y: y, width: 1.5, height: 1.5)
-                            context.fill(Path(ellipseIn: dot), with: .color(.coral.opacity(alpha)))
+                            context.fill(Path(ellipseIn: dot), with: .color((light ? Color.vermilion : .lemon).opacity(alpha)))
                         }
                     }
                 }
@@ -273,9 +275,9 @@ private struct Viewfinder: View {
         }
         .buttonStyle(.borderless)
         .font(.system(size: 12, weight: .medium))
-        .foregroundStyle(.white.opacity(0.8))
+        .foregroundStyle((light ? Color.graphite : .white).opacity(0.84))
         .frame(height: 24).padding(.horizontal, 16).padding(.top, 9)
-        .environment(\.colorScheme, .dark)
+        .environment(\.colorScheme, light ? .light : .dark)
     }
 
     private var result: some View {
@@ -396,7 +398,7 @@ struct Indicator: View {
                 } else if state.phase == .starting || state.phase == .reading {
                     ProgressView().controlSize(.small)
                 } else {
-                    LipMark()
+                    ComillaMark().foregroundStyle(Color.lemon).padding(3)
                 }
             }
             .frame(width: 36, height: 36)

@@ -2,7 +2,7 @@ import AVFoundation
 import CoreImage
 import Foundation
 import Testing
-@testable import SilentPrompt
+@testable import Comilla
 
 /// Talking-face clip, 256x256 at 23.976 fps. Not committed; tests skip without it.
 private let build = URL(filePath: #filePath)
@@ -137,7 +137,7 @@ private nonisolated let checkModels = ProcessInfo.processInfo.environment["SILEN
 
 @Suite(.serialized, .enabled(if: checkModels), .timeLimit(.minutes(1)))
 struct RecognitionTests {
-    private let contents = build.appending(path: "Silent Prompt.app/Contents")
+    private let contents = build.appending(path: "Comilla.app/Contents")
 
     @MainActor private func transcribe(_ language: Language, phrases: Phrases? = nil,
                                        loseFocus: Bool = false) async throws -> String {

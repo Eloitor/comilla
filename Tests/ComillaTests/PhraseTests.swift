@@ -1,6 +1,6 @@
 import Foundation
 import Testing
-@testable import SilentPrompt
+@testable import Comilla
 
 struct PhraseTests {
     @Test func emptyListRestoresDictation() {
@@ -22,7 +22,7 @@ struct PhraseTests {
     }
 
     @Test func independentLanguageSettings() throws {
-        let suite = "SilentPromptTest.\(UUID())"
+        let suite = "ComillaTest.\(UUID())"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
         Phrases(.english, text: "I’ll be right back.", enabled: false).save(to: defaults)
