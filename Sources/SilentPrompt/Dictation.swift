@@ -40,9 +40,10 @@ final class Dictation {
     private(set) var shortcutEnabled = false
     private(set) var shortcutConflict = false
     private(set) var transcript = ""
+    private(set) var draft = ""
     private(set) var pending = ""
     private(set) var destination: String?
-    private(set) var motion = 0.0
+    private(set) var previewOnly = false
     var chooseField: () -> Void = {}
     var changed: () -> Void = {}
     var openWindow: () -> Void = {}
@@ -57,20 +58,23 @@ final class Dictation {
     @ObservationIgnored private var lastFrame = ContinuousClock.now
     @ObservationIgnored private var lastFace = ContinuousClock.now
 
-    var mode: String { phrases.enabled ? "\(language.title)  ·  Phrases" : language.title }
+    var words: Int { transcript.split(whereSeparator: \.isWhitespace).count }
+
+    var wordCount: String { words == 1 ? "1 word" : "\(words) words" }
 
     var status: String {
         switch phase {
-        case .idle: "Silent dictation"
+        case .idle: "Type with your lips"
         case .waiting: "Choose a text field"
         case .starting: "Starting camera…"
         case .recording:
             if preview == nil { "Face the camera" }
+            else if previewOnly { "Preview" }
             else if !pending.isEmpty { "Typing paused" }
             else if let destination { "Typing in \(destination)" }
             else { "Reading lips" }
         case .reading: "Finishing…"
-        case .inserted: "Text inserted"
+        case .inserted: "Typed \(wordCount)"
         case .review: "Ready to insert"
         case .problem(let message): message
         }
@@ -103,8 +107,15 @@ final class Dictation {
         case .starting: cancel()
         case .recording: stop()
         case .reading: break
-        default: start()
+        default:
+            refreshAccess()
+            if hasAccess { start() } else { openWindow() }
         }
+    }
+
+    func previewCamera() {
+        guard !phase.active else { return }
+        start(previewOnly: true)
     }
 
     private var externalApp: NSRunningApplication? {
@@ -113,16 +124,17 @@ final class Dictation {
         return app
     }
 
-    private func start() {
+    private func start(previewOnly: Bool = false) {
         refreshAccess()
-        let app = externalApp
-        if hasAccess && app == nil {
+        let app = previewOnly ? nil : externalApp
+        if !previewOnly && app == nil {
             phase = .waiting
             chooseField()
             return
         }
         work?.cancel()
         reset()
+        self.previewOnly = previewOnly
         lastPreview = -.infinity
         seconds = 0
         phase = .starting
@@ -151,7 +163,7 @@ final class Dictation {
                 try Task.checkCancellation()
                 phase = .recording
                 watchCamera()
-                try await stream.run { self.write($0) }
+                try await stream.run(onDraft: { self.draft = $0 }, onText: write)
                 try Task.checkCancellation()
                 recognizer = nil
                 target = nil
@@ -182,7 +194,7 @@ final class Dictation {
     }
 
     func insertPending() {
-        guard !pending.isEmpty else { return }
+        guard !phase.active, !pending.isEmpty else { return }
         refreshAccess()
         guard hasAccess else { requestInsertion(); return }
         guard let app = externalApp else { chooseField(); return }
@@ -227,7 +239,6 @@ final class Dictation {
         guard let frame else {
             if lastFace.duration(to: .now) > .milliseconds(320), preview != nil {
                 preview = nil
-                motion = 0
                 recognizer?.pause()
             }
             return
@@ -236,7 +247,6 @@ final class Dictation {
         recognizer?.append(frame)
         guard frame.time - lastPreview >= 0.08,
               let source = CGDataProvider(data: frame.pixels as CFData) else { return }
-        motion = frame.openness
         lastPreview = frame.time
         preview = CGImage(
             width: MouthFrame.side, height: MouthFrame.side, bitsPerComponent: 8, bitsPerPixel: 8,
@@ -249,7 +259,6 @@ final class Dictation {
         guard phase == .recording else { return }
         timer?.cancel()
         preview = nil
-        motion = 0
         phase = .reading
         recognizer?.finish()
         Task { await camera.stop() }
@@ -262,7 +271,7 @@ final class Dictation {
         recognizer = nil
         target = nil
         preview = nil
-        motion = 0
+        draft = ""
         if reason == .idle { reset() }
         phase = reason
         Task { await camera.stop() }
@@ -270,6 +279,8 @@ final class Dictation {
 
     private func reset() {
         transcript = ""
+        draft = ""
+        previewOnly = false
         pending = ""
         destination = nil
         target = nil

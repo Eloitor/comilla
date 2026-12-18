@@ -33,7 +33,7 @@ final class Recognizer {
         updates.continuation.finish()
     }
 
-    func run(onText: (String) -> Void) async throws {
+    func run(onDraft: (String) -> Void = { _ in }, onText: (String) -> Void) async throws {
         var session: Session?
         defer { session?.close() }
         var words = LiveWords()
@@ -57,6 +57,7 @@ final class Recognizer {
                 } else {
                     let text = language.format(line, capitalize: capitalize)
                     chunk = words.update(text, final: window.final)
+                    onDraft(words.draft)
                 }
                 if !chunk.isEmpty {
                     onText(chunk)
@@ -76,6 +77,10 @@ final class Recognizer {
 nonisolated struct LiveWords {
     private var previous: [String] = []
     private var written: [String] = []
+
+    var draft: String {
+        previous.dropFirst(written.count).joined(separator: " ")
+    }
 
     mutating func update(_ text: String, final: Bool) -> String {
         let words = text.split(separator: " ").map(String.init)

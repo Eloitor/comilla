@@ -3,7 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 app=".build/Silent Prompt.app"
 contents="$app/Contents"
-mkdir -p "$contents"/{MacOS,Resources/Models,Frameworks} .build/SilentPrompt.iconset
+mkdir -p "$contents"/{MacOS,Resources/Models,Frameworks}
 
 if [[ ! -x .venv/bin/python ]]; then
     uv venv --python 3.12 .venv
@@ -29,9 +29,11 @@ cp -c "$mlx/lib/mlx.metallib" "$contents/Resources/"
 ln -sfn ../Resources/mlx.metallib "$contents/Frameworks/mlx.metallib"
 clang++ -O3 -std=c++20 -mmacosx-version-min=26.2 -I"$mlx/include" -L"$mlx/lib" \
     -Wl,-rpath,@executable_path/../Frameworks -lmlx Engine/*.cpp -o "$contents/MacOS/lipread"
-swiftc -parse-as-library Sources/SilentPrompt/LipMark.swift Scripts/Icon.swift -o .build/icon
-.build/icon
-iconutil -c icns .build/SilentPrompt.iconset -o "$contents/Resources/SilentPrompt.icns"
+cp Resources/SilentPrompt.icon/Assets/LipMark.svg "$contents/Resources/"
+xcrun actool Resources/SilentPrompt.icon --compile "$contents/Resources" \
+    --platform macosx --target-device mac --minimum-deployment-target 26.2 \
+    --app-icon SilentPrompt --output-partial-info-plist .build/Icon.plist \
+    --output-format human-readable-text --warnings --notices
 
 for file in "$contents"/Frameworks/*.dylib "$contents/MacOS/lipread" "$app"; do
     codesign --force --sign - "$file"

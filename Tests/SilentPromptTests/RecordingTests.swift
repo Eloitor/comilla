@@ -68,7 +68,7 @@ struct RecordingTests {
         await #expect(throws: Recognizer.Failure.noMotion) {
             let recognizer = Recognizer(language: .english)
             recognizer.finish()
-            try await recognizer.run { _ in Issue.record("Output from silence") }
+            try await recognizer.run(onText: { _ in Issue.record("Output from silence") })
         }
     }
 
@@ -123,10 +123,13 @@ struct LiveWordsTests {
     @Test func confirmsWordsAndFlushesOnlyTheUnwrittenSuffix() {
         var words = LiveWords()
         #expect(words.update("I have a", final: false).isEmpty)
+        #expect(words.draft == "I have a")
         #expect(words.update("I have a plan", final: false) == "I have")
+        #expect(words.draft == "a plan")
         #expect(words.update("I have a plan", final: false).isEmpty)
         #expect(words.update("I have a plan for you", final: false) == "a")
         #expect(words.update("I have a plan for you", final: true) == "plan for you")
+        #expect(words.draft.isEmpty)
         #expect(words.update("again", final: true) == "again")
     }
 

@@ -146,7 +146,7 @@ struct RecognitionTests {
         let tracker = MouthTracker()
         let recognizer = Recognizer(language: language, phrases: phrases, contents: contents)
         var chunks = [String]()
-        let reader = Task { try await recognizer.run { chunks.append($0) } }
+        let reader = Task { try await recognizer.run(onText: { chunks.append($0) }) }
         defer { reader.cancel() }
         let frames = try await decode(clip)
         let start = ContinuousClock.now

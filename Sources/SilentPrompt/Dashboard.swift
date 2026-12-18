@@ -2,163 +2,318 @@ import SwiftUI
 
 struct Dashboard: View {
     @Bindable var state: Dictation
+    @Environment(\.colorScheme) private var scheme
+
+    private var shortcut: Binding<Bool> {
+        Binding(get: { state.shortcutEnabled }, set: state.setShortcut)
+    }
 
     var body: some View {
-        VStack(spacing: 16) {
-            ZStack {
-                Text("Silent Prompt").font(.headline)
-                HStack {
-                    Spacer()
-                    Menu {
-                        Toggle("Use ⌘P for dictation", isOn: Binding(
-                            get: { state.shortcutEnabled }, set: state.setShortcut
-                        )).disabled(state.phase.active)
-                        Button("Camera settings…") { state.openSettings("Camera") }
-                        Button("Accessibility settings…") { state.openSettings("Accessibility") }
-                        Divider()
-                        Button("Quit Silent Prompt") { NSApp.terminate(nil) }.keyboardShortcut("q")
-                    } label: {
-                        Image(systemName: "ellipsis.circle").font(.system(size: 17))
-                    }
-                    .tint(.secondary).menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                    .accessibilityLabel("Options")
-                }
-            }
-            .frame(height: 22)
-
-            Group {
-                if state.phase == .review || state.phase == .inserted {
-                    result
-                } else {
-                    Viewfinder(state: state)
-                }
-            }
-            .frame(height: 182)
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-
-            HStack(spacing: 10) {
-                Picker("Language", selection: $state.language) {
-                    ForEach(Language.allCases, id: \.self) { Text($0.title).tag($0) }
-                }
-                .labelsHidden().pickerStyle(.segmented)
-                Button { state.editingPhrases = true } label: {
-                    Label("Phrases", systemImage: state.phrases.enabled ? "checkmark.circle.fill" : "text.quote")
-                }
-                .accessibilityValue(state.phrases.enabled ? "On" : "Off")
-                .help("Save phrases you use often")
-            }
-            .controlSize(.large).disabled(state.phase.active)
-
-            VStack(alignment: .leading, spacing: 12) {
-                if state.cameraBlocked {
-                    accessRow("video.slash", "Camera blocked", "Allow video to read your lips.", "Settings") {
-                        state.openSettings("Camera")
-                    }
-                } else if !state.hasAccess {
-                    accessRow("text.cursor", "Type at the cursor", "Allow Accessibility to insert text.", "Enable") {
-                        state.requestInsertion()
-                    }
-                } else {
-                    Label("Type in the selected field", systemImage: "text.cursor")
-                }
-                if state.shortcutConflict {
-                    accessRow("keyboard", "⌘P is unavailable", "Another app uses this shortcut.", "Retry") {
-                        state.setShortcut(true)
-                    }
-                } else {
-                    switchRow("keyboard", "Use ⌘P to start and stop",
-                              state.shortcutEnabled ? "Replaces Print while enabled." : "Print uses ⌘P.",
-                              Binding(get: { state.shortcutEnabled }, set: state.setShortcut))
-                }
-            }
-            .padding(.horizontal, 4)
-
-            HStack(spacing: 8) {
-                if state.phase.active && state.phase != .starting {
-                    Button { state.cancel() } label: {
-                        Image(systemName: "xmark").frame(width: 42, height: 42).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .background(.quaternary, in: Circle())
-                    .help("Cancel and discard").accessibilityLabel("Cancel and discard")
-                }
-                Button {
-                    if state.cameraBlocked { state.openSettings("Camera") } else { state.toggle() }
-                } label: {
-                    HStack(spacing: 9) {
-                        if state.phase == .reading {
-                            ProgressView().controlSize(.small).colorScheme(.dark)
-                        } else {
-                            Image(systemName: state.phase.active ? "stop.fill" : "video.fill")
-                        }
-                        Text(buttonTitle)
-                    }
-                    .font(.system(size: 14, weight: .semibold))
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                    .contentShape(Capsule())
-                }
-                .buttonStyle(ActionStyle())
-                .disabled(state.phase == .reading)
-            }
-            Label("On this Mac only  ·  No microphone", systemImage: "lock.fill")
-                .font(.caption).foregroundStyle(.secondary)
+        VStack(spacing: 0) {
+            header
+            Viewfinder(state: state)
+                .frame(height: 208)
+                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            controls
+                .padding(.horizontal, 6)
+                .padding(.vertical, 11)
+                .disabled(state.phase.active)
+            actions
+            Label("On this Mac only   ·   No microphone", systemImage: "lock.fill")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(.secondary)
+                .frame(height: 34)
         }
-        .padding(.horizontal, 20).padding(.bottom, 8).padding(.top, 12)
-        .frame(width: 396)
-        .ignoresSafeArea(.container, edges: .top)
-        .tint(teal)
+        .padding(.horizontal, 16).padding(.bottom, 7)
+        .frame(width: 402)
+        .background(scheme == .dark ? Color(white: 0.145) : Color(red: 0.982, green: 0.978, blue: 0.97))
+        .tint(.coral)
         .sheet(isPresented: $state.editingPhrases) { PhraseEditor(state: state) }
     }
 
-    private var buttonTitle: String {
-        if state.cameraBlocked { return "Open Camera Settings" }
+    private var header: some View {
+        Text("Silent Prompt")
+            .font(.system(size: 14, weight: .semibold))
+            .frame(maxWidth: .infinity, minHeight: 38)
+            .overlay(alignment: .trailing) {
+                Menu {
+                    Toggle("Use ⌘P for dictation", isOn: shortcut).disabled(state.phase.active)
+                    Button("Preview camera") { state.previewCamera() }
+                        .disabled(state.phase.active || state.cameraBlocked)
+                    Divider()
+                    Button("Camera settings…") { state.openSettings("Camera") }
+                    Button("Accessibility settings…") { state.openSettings("Accessibility") }
+                    Divider()
+                    Button("Quit Silent Prompt") { NSApp.terminate(nil) }.keyboardShortcut("q")
+                } label: {
+                    Image(systemName: "ellipsis").font(.system(size: 14, weight: .bold))
+                        .frame(width: 28, height: 28).contentShape(Rectangle())
+                }
+                .tint(.secondary).menuStyle(.borderlessButton).menuIndicator(.hidden)
+                .fixedSize().accessibilityLabel("Options")
+            }
+            .padding(.bottom, 6)
+    }
+
+    private var controls: some View {
+        VStack(spacing: 0) {
+            HStack {
+                setting("globe", "Language")
+                Spacer()
+                Picker("Language", selection: $state.language) {
+                    ForEach(Language.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .labelsHidden().pickerStyle(.segmented).controlSize(.large).fixedSize()
+                .tint(.primary)
+            }
+            .frame(height: 44)
+            Divider().padding(.leading, 30)
+            Button { state.editingPhrases = true } label: {
+                HStack(spacing: 8) {
+                    setting("text.quote", "Saved phrases")
+                    Spacer()
+                    Text(state.phrases.enabled ? "\(state.phrases.lines.count) active" : "Off")
+                        .foregroundStyle(.secondary)
+                    Image(systemName: "chevron.right").font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.trailing, 4)
+                .frame(height: 43).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Save phrases for \(state.language.title)")
+            Divider().padding(.leading, 30)
+            HStack(spacing: 6) {
+                setting("keyboard", state.shortcutConflict ? "Shortcut unavailable" : "Shortcut")
+                Spacer()
+                ForEach(["⌘", "P"], id: \.self) { symbol in
+                    Text(symbol).font(.system(size: 12, weight: .medium))
+                        .frame(width: 23, height: 21)
+                        .background(.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 5))
+                        .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(.primary.opacity(0.12)) }
+                        .accessibilityHidden(true)
+                }
+                if state.shortcutConflict {
+                    Button("Retry") { state.setShortcut(true) }.padding(.leading, 6)
+                } else {
+                    Toggle("Use ⌘P to start and stop dictation", isOn: shortcut)
+                        .toggleStyle(.switch).labelsHidden().controlSize(.small).padding(.leading, 6)
+                        .help("Turn off to restore Print in other apps")
+                }
+            }
+            .frame(height: 43)
+        }
+    }
+
+    private func setting(_ symbol: String, _ title: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: symbol).frame(width: 20).font(.system(size: 15))
+                .foregroundStyle(.secondary).accessibilityHidden(true)
+            Text(title).font(.system(size: 13, weight: .medium))
+        }
+    }
+
+    private var actions: some View {
+        HStack(spacing: 10) {
+            if state.phase == .recording || state.phase == .reading {
+                Button { state.cancel() } label: {
+                    Image(systemName: "xmark").frame(width: 44, height: 44)
+                        .background(.quaternary, in: Circle()).contentShape(Circle())
+                }
+                .buttonStyle(.plain).help("Cancel and keep words already typed")
+                .accessibilityLabel("Cancel dictation")
+            }
+            let action = primaryAction
+            Button(action: action.perform) {
+                HStack(spacing: 9) {
+                    if state.phase == .reading {
+                        ProgressView().controlSize(.small)
+                    } else if let icon = action.icon {
+                        Image(systemName: icon)
+                    } else {
+                        Circle().fill(Color.coral).frame(width: 10, height: 10)
+                    }
+                    Text(action.title)
+                }
+                .font(.system(size: 14, weight: .semibold))
+                .frame(maxWidth: .infinity, minHeight: 46).contentShape(Capsule())
+            }
+            .buttonStyle(ActionStyle(recording: state.phase == .recording))
+            .disabled(state.phase == .reading)
+        }
+    }
+
+    private var primaryAction: (title: String, icon: String?, perform: () -> Void) {
         switch state.phase {
-        case .starting: return "Cancel"
-        case .recording: return "Stop dictation"
-        case .reading: return "Writing text…"
-        default: return "Start dictation"
+        case .starting: return ("Cancel", "xmark", state.toggle)
+        case .recording: return (state.previewOnly ? "Stop preview" : "Stop dictation", "stop.fill", state.toggle)
+        case .reading: return ("Finishing…", nil, state.toggle)
+        default:
+            if !state.pending.isEmpty && state.hasAccess {
+                return ("Insert in a field…", "text.cursor", state.insertPending)
+            }
+            if state.cameraBlocked && state.pending.isEmpty {
+                return ("Open Camera Settings", "arrow.up.right", { state.openSettings("Camera") })
+            }
+            if !state.hasAccess { return ("Enable direct typing", "arrow.up.right", state.requestInsertion) }
+            return ("Start dictation", nil, state.toggle)
         }
     }
+}
 
-    private func switchRow(_ symbol: String, _ title: String, _ subtitle: String, _ enabled: Binding<Bool>) -> some View {
-        settingsRow(symbol, title, subtitle) {
-            Toggle(title, isOn: enabled).toggleStyle(.switch).labelsHidden()
+private struct ActionStyle: ButtonStyle {
+    let recording: Bool
+    @Environment(\.colorScheme) private var scheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        let light = scheme == .light && !recording
+        configuration.label
+            .foregroundStyle(light ? Color.white : .graphite)
+            .background(recording ? Color.coral : light ? .graphite : Color(white: 0.97), in: Capsule())
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.98 : 1)
+            .opacity(configuration.isPressed ? 0.85 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: configuration.isPressed)
+    }
+}
+
+private struct Viewfinder: View {
+    let state: Dictation
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var hasResult: Bool { !state.phase.active && !state.transcript.isEmpty }
+
+    var body: some View {
+        ZStack {
+            Color(red: 0.077, green: 0.073, blue: 0.072)
+            if !hasResult {
+                backdrop
+                VStack(spacing: 0) {
+                    Spacer().frame(height: 37)
+                    if let frame = state.preview {
+                        Image(decorative: frame, scale: 1)
+                            .resizable().interpolation(.medium).scaledToFill().scaleEffect(x: -1)
+                            .frame(width: 142, height: 84)
+                            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                            .overlay { RoundedRectangle(cornerRadius: 20).strokeBorder(.white.opacity(0.18)) }
+                    } else {
+                        LipMark().frame(width: 114, height: 84)
+                            .shadow(color: .coral.opacity(0.30), radius: 16)
+                    }
+                    Spacer().frame(height: 14)
+                    if state.phase.active && (!state.transcript.isEmpty || !state.draft.isEmpty) {
+                        liveText
+                    } else {
+                        Text(state.status).font(.system(size: 21, weight: .semibold)).tracking(-0.45)
+                            .lineLimit(1).minimumScaleFactor(0.85)
+                        Text(hint).font(.system(size: 13))
+                            .foregroundStyle(.white.opacity(0.72)).padding(.top, 4)
+                            .multilineTextAlignment(.center).lineLimit(2)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 12)
+            } else {
+                result
+            }
         }
+        .overlay(alignment: .top) { topLine }
+        .foregroundStyle(.white)
+        .accessibilityElement(children: .contain)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: hasResult)
     }
 
-    private func accessRow(_ symbol: String, _ title: String, _ subtitle: String, _ label: String,
-                           action: @escaping () -> Void) -> some View {
-        settingsRow(symbol, title, subtitle) { Button(label, action: action) }
+    private var backdrop: some View {
+        RadialGradient(colors: [.coral.opacity(0.16), .clear], center: .init(x: 0.5, y: 0.36),
+                       startRadius: 3, endRadius: 154)
+            .overlay {
+                Canvas { context, size in
+                    for column in -24...24 {
+                        for row in -6...6 {
+                            let radius = hypot(Double(column) / 23, Double(row) / 6)
+                            guard radius < 1 else { continue }
+                            let alpha = (1 - radius) * (abs(column) < 8 ? 0.14 : 0.34)
+                            let x = size.width / 2 + CGFloat(column * 8)
+                            let y = 79 + CGFloat(row * 8)
+                            let dot = CGRect(x: x, y: y, width: 1.5, height: 1.5)
+                            context.fill(Path(ellipseIn: dot), with: .color(.coral.opacity(alpha)))
+                        }
+                    }
+                }
+                .accessibilityHidden(true)
+            }
     }
 
-    private func settingsRow(_ symbol: String, _ title: String, _ subtitle: String,
-                             @ViewBuilder control: () -> some View) -> some View {
-        HStack(spacing: 12) {
-            Image(systemName: symbol).frame(width: 23).font(.system(size: 17)).accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).fontWeight(.medium)
-                Text(subtitle).font(.callout).foregroundStyle(.secondary)
+    private var topLine: some View {
+        HStack(spacing: 6) {
+            if state.phase == .recording {
+                Circle().fill(Color.coral).frame(width: 7, height: 7)
+                Text(state.status).lineLimit(1)
+            } else if hasResult {
+                Image(systemName: state.pending.isEmpty ? "checkmark.circle.fill" : "text.cursor")
+                    .foregroundStyle(Color.coral)
+                Text(state.status)
+            } else {
+                Image(systemName: "video.slash")
+                Text("Camera off")
             }
             Spacer()
-            control().disabled(state.phase.active)
+            if state.phase.active {
+                Text(duration(state.seconds)).monospacedDigit()
+            } else if hasResult {
+                Button("Clear") { state.clear() }
+            } else if !state.cameraBlocked {
+                Button { state.previewCamera() } label: {
+                    Label("Preview", systemImage: "video").labelStyle(.titleAndIcon)
+                }.help("Try dictation in this window")
+            }
         }
+        .buttonStyle(.borderless)
+        .font(.system(size: 12, weight: .medium))
+        .foregroundStyle(.white.opacity(0.8))
+        .frame(height: 24).padding(.horizontal, 16).padding(.top, 9)
+        .environment(\.colorScheme, .dark)
     }
 
     private var result: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text(state.status).fontWeight(.semibold)
-                Spacer()
-                Button("Clear") { state.clear() }
-                if !state.pending.isEmpty {
-                    Button("Insert…") { state.insertPending() }
-                }
+            ScrollView {
+                Text(state.pending.isEmpty ? state.transcript : state.pending)
+                    .font(.system(size: 20, weight: .medium)).lineSpacing(3)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            ScrollView { Text(state.transcript).font(.system(size: 17)) }
-            Text("Check the words before you use them.").foregroundStyle(.secondary).font(.callout)
+            Text(state.pending.isEmpty ? "Check the text in your field." : "These words have not been typed yet.")
+                .font(.callout).foregroundStyle(.white.opacity(0.68))
         }
-        .padding(16).background(Color(nsColor: .textBackgroundColor))
+        .padding(.horizontal, 18).padding(.top, 47).padding(.bottom, 16)
     }
+
+    private var liveText: some View {
+        let typed = state.transcript + (state.transcript.isEmpty || state.draft.isEmpty ? "" : " ")
+        return Text("\(typed)\(Text(state.draft).foregroundStyle(.white.opacity(0.63)))")
+            .font(.system(size: 17, weight: .medium))
+            .multilineTextAlignment(.center).lineLimit(3).truncationMode(.head)
+    }
+
+    private var hint: String {
+        if state.cameraBlocked { return "Allow camera access to read your lips." }
+        switch state.phase {
+        case .starting: return "Wait for the camera preview."
+        case .reading: return "The camera is off."
+        case .recording where state.preview == nil: return "Keep one face in view."
+        case .recording where state.phrases.enabled: return "Pause after each saved phrase."
+        case .recording: return "Mouth a short sentence at a natural pace."
+        default: break
+        }
+        if !state.hasAccess { return "Allow Accessibility to type in other apps." }
+        if state.phrases.enabled { return "Pause between each of your saved phrases." }
+        if state.shortcutEnabled { return "Click a text field and press ⌘P to start or stop." }
+        return "Start dictation, then click a text field."
+    }
+}
+
+private func duration(_ seconds: Int) -> String {
+    String(format: "%d:%02d", seconds / 60, seconds % 60)
 }
 
 private struct PhraseEditor: View {
@@ -179,11 +334,11 @@ private struct PhraseEditor: View {
         let problem = list.problem
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("My phrases").font(.title2.bold())
+                Text("Saved phrases").font(.title2.bold())
                 Spacer()
                 Text(state.language.title).foregroundStyle(.secondary)
             }
-            Text("Enter one phrase per line. Use distinct phrases that take less than ten seconds to say.")
+            Text("Enter one phrase per line. Keep each one under ten seconds. Pause between phrases when you dictate.")
                 .fixedSize(horizontal: false, vertical: true)
             TextEditor(text: $draft).font(.body).scrollContentBackground(.hidden)
                 .padding(8).frame(height: 148)
@@ -211,7 +366,7 @@ private struct PhraseEditor: View {
                 Toggle("Match only these phrases", isOn: $enabled)
                     .labelsHidden().toggleStyle(.switch).disabled(list.lines.isEmpty)
             }
-            Text("Turn this off for free dictation. Clear the list and save to delete your phrases.")
+            Text("Turn this off to dictate other words.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Button("Clear") { draft = "" }.disabled(draft.isEmpty)
@@ -221,117 +376,84 @@ private struct PhraseEditor: View {
                     .keyboardShortcut(.defaultAction).disabled(problem != nil)
             }
         }
-        .padding(22).frame(width: 368).tint(teal)
+        .padding(22).frame(width: 368).tint(.coral)
     }
-}
-
-private struct ActionStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.foregroundStyle(.white)
-            .background(teal.opacity(configuration.isPressed ? 0.8 : 1), in: Capsule())
-            .scaleEffect(configuration.isPressed ? 0.98 : 1)
-    }
-}
-
-private struct Viewfinder: View {
-    let state: Dictation
-
-    var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Label(state.phase == .recording ? "Camera on" : "Camera off",
-                      systemImage: state.phase == .recording ? "video.fill" : "video.slash")
-                Spacer()
-                Text(state.phase.active ? duration(state.seconds) : state.mode)
-                    .monospacedDigit()
-            }
-            .font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.78))
-            Spacer()
-            ZStack {
-                if let preview = state.preview {
-                    Image(decorative: preview, scale: 1)
-                        .resizable().interpolation(.medium).scaledToFill().scaleEffect(x: -1)
-                        .frame(width: 124, height: 74).clipShape(RoundedRectangle(cornerRadius: 14))
-                } else {
-                    LipMark().frame(width: 112, height: 55)
-                }
-                ForEach(0..<4) { i in
-                    let x = i.isMultiple(of: 2) ? 1.0 : -1.0
-                    let y = i < 2 ? 1.0 : -1.0
-                    Path { p in
-                        p.move(to: CGPoint(x: 0, y: 12))
-                        p.addQuadCurve(to: CGPoint(x: 12, y: 0), control: CGPoint.zero)
-                    }
-                    .stroke(mint.opacity(0.7), style: StrokeStyle(lineWidth: 1.6, lineCap: .round))
-                    .frame(width: 12, height: 12).scaleEffect(x: x, y: y).offset(x: -62 * x, y: -35 * y)
-                }
-            }
-            .frame(width: 140, height: 82)
-            Spacer()
-            Text(state.status).font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
-            Text(hint).font(.callout).foregroundStyle(.white.opacity(0.75)).padding(.top, 3)
-        }
-        .padding(14).frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(RadialGradient(colors: [teal.opacity(0.48), ink], center: .center,
-                                   startRadius: 6, endRadius: 205).background(ink))
-    }
-
-    private var hint: String {
-        switch state.phase {
-        case .starting: return "Wait until you can see your lips."
-        case .reading: return "The camera is off."
-        case .recording where state.preview == nil: return "Keep one face in view."
-        default: break
-        }
-        if state.phrases.enabled { return "Mouth one of your saved phrases." }
-        if state.phase == .recording { return "Mouth one short sentence at a time." }
-        if state.shortcutEnabled && state.hasAccess { return "Click a text field, then press ⌘P." }
-        return "Face the camera and mouth a short sentence."
-    }
-}
-
-private func duration(_ seconds: Int) -> String {
-    String(format: "%d:%02d", seconds / 60, seconds % 60)
 }
 
 struct Indicator: View {
+    static let size = NSSize(width: 350, height: 90)
     let state: Dictation
 
     var body: some View {
-        HStack(spacing: 12) {
-            if let preview = state.preview {
-                Image(decorative: preview, scale: 1).resizable().scaleEffect(x: -1)
-                    .frame(width: 38, height: 38).clipShape(Circle())
-            } else if state.phase == .reading || state.phase == .starting {
-                ProgressView().controlSize(.small).frame(width: 32)
-            } else {
-                LipMark().frame(width: 33, height: 17)
+        HStack(spacing: 11) {
+            Group {
+                if let preview = state.preview {
+                    Image(decorative: preview, scale: 1).resizable().scaleEffect(x: -1).clipShape(Circle())
+                } else if state.phase == .starting || state.phase == .reading {
+                    ProgressView().controlSize(.small)
+                } else {
+                    LipMark()
+                }
             }
+            .frame(width: 36, height: 36)
             VStack(alignment: .leading, spacing: 2) {
-                Text(state.status).fontWeight(.semibold)
-                Text(state.phase.active ? "\(state.mode)  ·  \(duration(state.seconds))"
-                     : "Silent Prompt").font(.caption).foregroundStyle(mint)
+                Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.9)
+                Text(detail).font(.system(size: 11, weight: .medium)).monospacedDigit()
+                    .lineLimit(1).truncationMode(.head).foregroundStyle(.white.opacity(0.76))
             }
-            Spacer()
-            if state.phase == .waiting {
-                Button("Start") { state.toggle() }
-            } else if !state.phase.active && !state.pending.isEmpty {
-                Button("Insert") { state.insertPending() }
-            } else if state.phase == .recording {
+            Spacer(minLength: 0)
+            if state.phase == .recording {
+                Text(duration(state.seconds)).font(.system(size: 12, weight: .medium))
+                    .monospacedDigit().foregroundStyle(.white.opacity(0.80))
                 Button { state.toggle() } label: {
-                    Image(systemName: "stop.fill").foregroundStyle(ink)
-                        .frame(width: 32, height: 32).background(mint, in: Circle())
-                }.help("Stop dictation").accessibilityLabel("Stop dictation")
+                    Image(systemName: "stop.fill").foregroundStyle(Color.graphite)
+                        .frame(width: 34, height: 34).background(Color.coral, in: Circle())
+                }
+                .help("Stop dictation").accessibilityLabel("Stop dictation")
+            } else if state.phase == .waiting {
+                Button("Start") { state.toggle() }.foregroundStyle(Color.coral)
+            } else if !state.phase.active {
+                if !state.pending.isEmpty && state.hasAccess {
+                    Button("Insert") { state.insertPending() }.foregroundStyle(Color.coral)
+                } else {
+                    Button("Open") { state.openWindow() }.foregroundStyle(Color.coral)
+                }
             }
-            if state.phase.active {
+            if state.phase.active || state.phase == .waiting {
                 Button { state.cancel() } label: {
-                    Image(systemName: "xmark").frame(width: 26, height: 32).contentShape(Rectangle())
-                }.help("Discard").accessibilityLabel("Discard")
-            } else {
-                Button("Open") { state.openWindow() }.foregroundStyle(mint).padding(.trailing, 6)
+                    Image(systemName: "xmark").frame(width: 22, height: 30).contentShape(Rectangle())
+                }
+                .help("Cancel and keep words already typed").accessibilityLabel("Cancel")
             }
         }
-        .buttonStyle(.plain).padding(.horizontal, 16).frame(width: 316, height: 56)
-        .foregroundStyle(.white).background(ink.opacity(0.97), in: Capsule()).colorScheme(.dark)
+        .padding(.leading, 12).padding(.trailing, 16)
+        .frame(width: Self.size.width - 32, height: 58)
+        .background(Color.graphite.opacity(0.97), in: Capsule())
+        .overlay { Capsule().strokeBorder(.white.opacity(0.14)) }
+        .shadow(color: .black.opacity(0.27), radius: 7, y: 3)
+        .frame(width: Self.size.width, height: Self.size.height)
+        .buttonStyle(.plain).foregroundStyle(.white).colorScheme(.dark)
+    }
+
+    private var title: String {
+        if state.phase == .recording, state.preview != nil, let destination = state.destination {
+            return destination
+        }
+        return state.status
+    }
+
+    private var detail: String {
+        switch state.phase {
+        case .waiting: return "Click a field, then start"
+        case .inserted: return state.destination ?? state.language.title
+        case .recording where !state.pending.isEmpty && !state.previewOnly: return "Stop, then insert"
+        case .recording where !state.draft.isEmpty: return state.draft
+        case .recording where state.preview == nil: return "Keep one face in view"
+        case .review: return state.hasAccess ? "Click a field, then insert" : "Enable direct typing"
+        default: break
+        }
+        if state.phrases.enabled { return "Saved phrases" }
+        if state.words > 0 { return state.wordCount }
+        return state.language.title
     }
 }

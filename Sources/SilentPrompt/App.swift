@@ -41,6 +41,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         window.title = "Silent Prompt"
         window.isMovableByWindowBackground = true
         let panel = NSHostingController(rootView: Dashboard(state: state))
+        panel.safeAreaRegions = []
         panel.sizingOptions = [.preferredContentSize, .intrinsicContentSize]
         window.contentViewController = panel
         window.setContentSize(panel.view.fittingSize)
@@ -48,11 +49,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         hud.backgroundColor = .clear
         hud.isOpaque = false
+        hud.hasShadow = false
         hud.hidesOnDeactivate = false
         hud.level = .floating
         hud.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
         hud.contentView = NSHostingView(rootView: Indicator(state: state))
-        hud.setContentSize(NSSize(width: 336, height: 66))
+        hud.setContentSize(Indicator.size)
         updateStatus()
         showWindow()
         let notifications = [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification,
@@ -69,7 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationDidResignActive(_ notification: Notification) {
-        if state.phase.active { updateStatus() }
+        if state.phase.active || state.phase == .waiting { updateStatus() }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -98,8 +100,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func updateStatus() {
         dismissal?.cancel()
-        let symbol = state.phase == .recording ? "stop.circle.fill" : "mouth"
-        item.button?.image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Silent Prompt")
+        item.button?.image = state.phase == .recording
+            ? NSImage(systemSymbolName: "stop.circle.fill", accessibilityDescription: "Stop dictation")
+            : LipMark.menuIcon
         item.button?.toolTip = "Silent Prompt · \(state.status)"
         guard state.phase != .idle, !(NSApp.isActive && window.isVisible) else {
             hud.orderOut(nil)
@@ -113,7 +116,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         hud.orderFrontRegardless()
         if !state.phase.active && state.phase != .waiting {
             dismissal = Task {
-                do { try await Task.sleep(for: state.phase == .inserted ? .seconds(2) : .seconds(8)) }
+                do { try await Task.sleep(for: state.phase == .inserted ? .seconds(2) : .seconds(15)) }
                 catch { return }
                 hud.orderOut(nil)
             }
