@@ -4,7 +4,7 @@ nonisolated enum Language: String, CaseIterable {
     case english = "en"
     case spanish = "es"
 
-    var title: String { self == .english ? "English" : "Español" }
+    var title: String { self == .english ? "English" : "Español · Beta" }
 
     static func installed(in folder: URL) -> [Language] {
         allCases.filter { language in

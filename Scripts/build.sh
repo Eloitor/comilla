@@ -3,9 +3,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-usage='Usage: Scripts/build.sh [both|auto|en|es]'
-case "${1:-both}" in
-    both|auto|en|es) mode=${1:-both} ;;
+usage='Usage: Scripts/build.sh [en|beta|dmg]'
+case "${1:-en}" in
+    en|beta|dmg) mode=${1:-en} ;;
     -h|--help) echo "$usage"; exit 0 ;;
     *) echo "$usage" >&2; exit 2 ;;
 esac
@@ -32,19 +32,22 @@ fi
 
 echo "Building Comilla $(plutil -extract CFBundleShortVersionString raw -o - Resources/Info.plist)"
 echo "The models have separate terms for research and private study. See docs/models.md."
+requirements=Scripts/requirements.txt
+app=".build/Comilla.app"
+if [[ "$mode" == beta ]]; then
+    echo "Beta build. Spanish recognition is experimental."
+    requirements=Scripts/requirements-beta.txt
+elif [[ "$mode" == dmg ]]; then
+    app=".build/dmg/Comilla.app"
+fi
 swift package describe >/dev/null
 if [[ ! -x .venv/bin/python ]]; then
     uv venv --python 3.12 .venv
 fi
 MACOSX_DEPLOYMENT_TARGET="$minimum" uv pip install --python .venv/bin/python --only-binary=:all: \
-    --require-hashes -r Scripts/requirements.txt
+    --require-hashes -r "$requirements"
 
-app=".build/Comilla.app"
-mkdir -p .build
-models=$(.venv/bin/python Scripts/models.py "$mode" \
-    --reuse-from "${COMILLA_MODEL_SOURCE:-$app/Contents/Resources/Models}")
-read -r -a languages <<< "$models"
-echo "Bundling models: $models"
+mkdir -p "$(dirname "$app")"
 swift build -c release
 stage=$(mktemp -d .build/package.XXXXXX)
 trap 'rm -rf "$stage"' EXIT
@@ -54,9 +57,7 @@ cp "$(swift build -c release --show-bin-path)/Comilla" "$contents/MacOS/"
 cp Resources/Info.plist "$contents/"
 cp -R Resources/Licenses "$contents/Resources/"
 cp LICENSE "$contents/Resources/Licenses/Comilla.txt"
-for language in "${languages[@]}"; do
-    cp -c ".build/models/$language".{txt,safetensors} "$contents/Resources/Models/"
-done
+if [[ "$mode" != beta ]]; then rm "$contents/Resources/Licenses/Spanish.txt"; fi
 
 mlx="$(.venv/bin/python -c 'import mlx.core as m, pathlib; print(pathlib.Path(m.__file__).parent)')"
 cp -c "$mlx"/lib/{libmlx.dylib,libjaccl.dylib} "$contents/Frameworks/"
@@ -74,9 +75,21 @@ for asset in "$contents"/Resources/{Assets.car,Comilla.icns}; do
     [[ -s "$asset" ]] || { echo "Missing icon asset: $asset" >&2; exit 1; }
 done
 
-for file in "$contents"/Frameworks/*.dylib "$contents/MacOS/lipread" "$stage/Comilla.app"; do
+for file in "$contents"/Frameworks/*.dylib "$contents/MacOS/lipread"; do
     codesign --force --sign - "$file"
 done
+if [[ "$mode" == dmg ]]; then
+    cp Resources/English.json "$contents/Resources/"
+else
+    models=$(.venv/bin/python Scripts/models.py "$mode" --helper "$contents/MacOS/lipread" \
+        --reuse-from "${COMILLA_MODEL_SOURCE:-$app/Contents/Resources/Models}")
+    read -r -a languages <<< "$models"
+    echo "Bundling models: $models"
+    for language in "${languages[@]}"; do
+        cp -c ".build/models/$language".{txt,safetensors} "$contents/Resources/Models/"
+    done
+fi
+codesign --force --sign - "$stage/Comilla.app"
 codesign --verify --deep --strict "$stage/Comilla.app"
 if [[ -e "$app" ]]; then mv "$app" "$stage/previous.app"; fi
 if ! mv "$stage/Comilla.app" "$app"; then

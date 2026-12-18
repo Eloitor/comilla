@@ -1,4 +1,2 @@
 mlx==0.33.0
-numpy==2.2.6
-safetensors==0.8.0
-torch==2.8.0
+dmgbuild==1.6.7

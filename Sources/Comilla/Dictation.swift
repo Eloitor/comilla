@@ -29,7 +29,7 @@ final class Dictation {
     private(set) var phrases: Phrases
     var editingPhrases = false
 
-    init(languages: [Language] = Language.installed(in: Bundle.main.bundleURL.appending(path: "Contents/Resources/Models"))) {
+    init(languages: [Language] = ModelFiles().languages) {
         self.languages = languages
         let preferred = UserDefaults.standard.string(forKey: "language")
         let selected = languages.first { $0.rawValue == preferred } ?? languages.first ?? .english

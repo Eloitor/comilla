@@ -3,9 +3,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-usage='Usage: Scripts/install.sh [auto|both|en|es]'
-case "${1:-auto}" in
-    auto|both|en|es) mode=${1:-auto} ;;
+usage='Usage: Scripts/install.sh [en|beta]'
+case "${1:-en}" in
+    en|beta) mode=${1:-en} ;;
     -h|--help) echo "$usage"; exit 0 ;;
     *) echo "$usage" >&2; exit 2 ;;
 esac
@@ -47,14 +47,8 @@ check_stopped() {
 check_stopped
 Scripts/build.sh "$mode"
 app=.build/Comilla.app
-if [[ -n "$previous" && "$mode" == auto ]]; then
-    for language in en es; do
-        asset="Contents/Resources/Models/$language.safetensors"
-        if [[ -s "$previous/$asset" && ! -s "$app/$asset" ]]; then
-            echo "The update would remove $language. Keeping the installed app. See docs/models.md." >&2
-            exit 1
-        fi
-    done
+if [[ "$mode" == en && -n "$previous" && -f "$previous/Contents/Resources/Models/es.safetensors" ]]; then
+    echo "The release includes English only. Your previous app with Spanish will be in the backup."
 fi
 
 mkdir -p "$folder"

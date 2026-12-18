@@ -33,15 +33,14 @@ class ModelTests(unittest.TestCase):
                 models.fetch("es.zip", "https://example.test", "abc")
         self.assertEqual(list(self.cache.iterdir()), [])
 
-    def test_network_fallback_is_explicit(self):
-        unavailable = models.Unavailable("offline")
-        for results, expected in [([None, unavailable], ["en"]), ([unavailable, None], ["es"])]:
-            with patch.object(models, "prepare", side_effect=results):
-                self.assertEqual(models.prepare_languages("auto"), expected)
-        for mode in ("both", "en", "es", "auto"):
-            with patch.object(models, "prepare", side_effect=unavailable):
+    def test_spanish_requires_an_explicit_beta_build(self):
+        for mode, languages in [("en", ["en"]), ("beta", ["en", "es"])]:
+            with patch.object(models, "prepare") as prepare:
+                self.assertEqual(models.prepare_languages(mode, None, "helper"), languages)
+                self.assertEqual([call.args[0] for call in prepare.call_args_list], languages)
+            with patch.object(models, "prepare", side_effect=models.Unavailable("offline")):
                 with self.assertRaises(models.Unavailable):
-                    models.prepare_languages(mode)
+                    models.prepare_languages(mode, None, "helper")
 
     def test_bad_checksum_always_stops_the_build(self):
         with self.download(b"unexpected bytes"):
@@ -50,7 +49,7 @@ class ModelTests(unittest.TestCase):
         self.assertFalse((self.cache / "es.zip").exists())
         with patch.object(models, "prepare", side_effect=[None, ValueError("SHA-256")]):
             with self.assertRaises(ValueError):
-                models.prepare_languages("auto")
+                models.prepare_languages("beta", None, "helper")
 
     def test_local_downloads_must_also_match(self):
         file = self.cache / "es.zip"
@@ -69,12 +68,12 @@ class ModelTests(unittest.TestCase):
         for name, content in known.items():
             (self.root / name).write_bytes(content)
         with patch.object(models, "PACKED", {"es": digests}):
-            models.prepare("es", self.root)
+            models.prepare("es", self.root, "helper")
             for name, content in known.items():
                 self.assertEqual((self.packed / name).read_bytes(), content)
             (self.packed / "es.txt").unlink()
             (self.root / "es.txt").write_bytes(b"changed")
-            with patch.object(models, "spanish", side_effect=models.Unavailable("needs download")):
+            with patch.object(models, "extract_beta", side_effect=models.Unavailable("needs download")):
                 with self.assertRaises(models.Unavailable):
-                    models.prepare("es", self.root)
+                    models.prepare("es", self.root, "helper")
             self.assertFalse((self.packed / "es.txt").exists())

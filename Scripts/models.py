@@ -12,35 +12,39 @@ from zipfile import ZipFile
 
 CACHE = Path(".build/downloads")
 MODELS = Path(".build/models")
-EN = ("https://huggingface.co/nguyenvulebinh/auto_avsr_visual_trlrwlrs2lrs3vox2avsp_base"
-      "/resolve/de73c3a0b4b275103a27f6a5a6b1d12a2a851867/model.safetensors")
-TOKENS = ("https://raw.githubusercontent.com/mpc001/auto_avsr/"
-          "182b62837773ab01052d4ac21ef1d2203ea7d267/spm/unigram/unigram5000_units.txt")
+ENGLISH = json.loads((Path(__file__).resolve().parents[1] / "Resources/English.json").read_text())
 DRIVE = "https://drive.usercontent.google.com/download?export=download&confirm=t&id="
 
 
-# Only reuse files that match the output of the pinned conversion.
+# Both the original Python converter and the native helper produce the same tensor values.
 PACKED = {
     "en": {
-        "en.safetensors": "06598a3b9f65a5e3f22443bf3d680f787218669eec36c1a456571d3760bbe374",
+        "en.safetensors": (
+            "06598a3b9f65a5e3f22443bf3d680f787218669eec36c1a456571d3760bbe374",
+            "1ca5a8e0c3f604759ef6019d59497b88f8ac304a4ab90561d2e23a470d849d3d",
+        ),
         "en.txt": "314d0bb749e93a74262616e2f11b145b82c5f6b18e978c4e9c438fcedaa501fd",
     },
     "es": {
-        "es.safetensors": "6e06f70a2f00023d640396e71f9f8fe0a2343236bf001ab33020957ce00c2241",
+        "es.safetensors": (
+            "6e06f70a2f00023d640396e71f9f8fe0a2343236bf001ab33020957ce00c2241",
+            "df49695114e87e80e4871333be8c79ad20f60618d85db5e2f6f7e4191bec966d",
+        ),
         "es.txt": "0f35d7882ddb1d6fc337982bdb7b34bf57669b0a4da1a9fd1d4601b13a267a8f",
     },
 }
 
 
 class Unavailable(Exception):
-    """The host cannot serve the file. Other languages may still be available."""
+    """The host cannot serve the file."""
 
 
 def matches(path, sha):
     if not path.is_file():
         return False
     with path.open("rb") as file:
-        return hashlib.file_digest(file, "sha256").hexdigest() == sha
+        actual = hashlib.file_digest(file, "sha256").hexdigest()
+    return actual in sha if isinstance(sha, tuple) else actual == sha
 
 
 def fetch(name, url, sha):
@@ -77,37 +81,20 @@ def spanish(name, identifier, sha, folder):
         return torch.load(weights, map_location="cpu", weights_only=True), config
 
 
-def pack(language, weights, tokens):
+def extract_beta(folder):
     from safetensors.torch import save_file
 
-    # MLX uses channels last. Fuse each convolution with its batch normalization.
-    for key in list(weights):
-        if not key.endswith(".running_mean"):
-            continue
-        norm = key.removesuffix("running_mean")
-        if norm.endswith(".norm."):
-            conv = norm.removesuffix("norm.") + "depthwise_conv."
-        elif norm.endswith(".1."):
-            conv = norm.removesuffix("1.") + "0."
-        else:
-            conv = norm.replace(".bn", ".conv")
-        w = weights[conv + "weight"]
-        b = weights.get(conv + "bias", 0)
-        scale = weights.pop(norm + "weight") / (weights.pop(norm + "running_var") + 1e-5).sqrt()
-        weights[conv + "weight"] = w * scale.view(-1, *([1] * (w.ndim - 1)))
-        weights[conv + "bias"] = (b - weights.pop(key)) * scale + weights.pop(norm + "bias")
-        weights.pop(norm + "num_batches_tracked")
-    for key, w in weights.items():
-        if w.ndim >= 3:
-            w = w.movedim(1, -1)
-        if "pointwise_cov" in key and w.ndim == 3:
-            w = w.squeeze(1)
-        weights[key] = w.half().contiguous()
-    (MODELS / f"{language}.txt").write_text("\n".join(tokens) + "\n")
-    save_file(weights, MODELS / f"{language}.safetensors")
+    es, config = spanish("es.zip", "17VZMnMcsR4rqhQkqxEQNFCOh7Y8NAzFJ",
+                         "b4cb6c8870234ec0c0fd916d0b1621f0a3d00f689041c9a86c8102945661de7a",
+                         "CMUMOSEAS_V_ES_WER44.5")
+    lm, _ = spanish("es-lm.zip", "1TNweJfgMEIrXJhzY02IxhWuu-2QWc1eU",
+                    "abb45d86a2f6307a68ebd7d408a3f30b9756215c4687c86f7082fa6fee9fab97", "lm_es")
+    es.update({"lm." + k: v for k, v in lm.items()})
+    save_file({key: value.contiguous() for key, value in es.items()}, folder / "es.safetensors")
+    (folder / "es.txt").write_text("\n".join(config[2]["char_list"]) + "\n")
 
 
-def prepare(language, previous):
+def prepare(language, previous, helper):
     expected = PACKED[language]
     for folder in (MODELS, previous):
         if folder and all(matches(folder / name, sha) for name, sha in expected.items()):
@@ -116,47 +103,34 @@ def prepare(language, previous):
                     shutil.copyfile(folder / name, MODELS / name)
             return
     if language == "en":
-        from safetensors.torch import load_file
-
-        table = fetch("en.txt", TOKENS, "29001d967ad290e28f6f1d7d47e07e314354bf67d3b1f494e936fa2fed9a9122")
-        tokens = [line.split()[0] for line in table.read_text().splitlines()]
-        en = fetch("en.safetensors", EN, "2fa62ba8750af78d45c5dcddc4eb48bb2187cc12a850903171c45302a8422981")
-        pack("en", {k.removeprefix("vsr."): v for k, v in load_file(en).items()},
-             ["<blank>", *tokens, "<eos>"])
-    else:
-        es, config = spanish("es.zip", "17VZMnMcsR4rqhQkqxEQNFCOh7Y8NAzFJ",
-                             "b4cb6c8870234ec0c0fd916d0b1621f0a3d00f689041c9a86c8102945661de7a",
-                             "CMUMOSEAS_V_ES_WER44.5")
-        lm, _ = spanish("es-lm.zip", "1TNweJfgMEIrXJhzY02IxhWuu-2QWc1eU",
-                        "abb45d86a2f6307a68ebd7d408a3f30b9756215c4687c86f7082fa6fee9fab97", "lm_es")
-        es.update({"lm." + k: v for k, v in lm.items()})
-        pack("es", es, config[2]["char_list"])
+        fetch("en.txt", **ENGLISH["tokens"])
+        fetch("en.safetensors", **ENGLISH["weights"])
+    with tempfile.TemporaryDirectory(dir=MODELS) as scratch:
+        stage = Path(scratch)
+        if language == "es":
+            extract_beta(stage)
+        source = CACHE / "en" if language == "en" else stage / "es"
+        subprocess.run([helper, "--pack", source, stage / "packed"], check=True)
+        for ext in ("txt", "safetensors"):
+            (stage / f"packed.{ext}").replace(MODELS / f"{language}.{ext}")
 
 
-def prepare_languages(mode, previous=None):
-    ready = []
-    for language in PACKED if mode in ("auto", "both") else [mode]:
-        try:
-            prepare(language, previous)
-        except Unavailable as error:
-            if mode != "auto":
-                raise
-            print(f"Skipping {language}. {error}", file=sys.stderr)
-        else:
-            ready.append(language)
-    if not ready:
-        raise Unavailable("No models are available. See docs/models.md for download instructions.")
-    return ready
+def prepare_languages(mode, previous, helper):
+    languages = ["en", "es"] if mode == "beta" else ["en"]
+    for language in languages:
+        prepare(language, previous, helper)
+    return languages
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=["auto", "both", *PACKED], nargs="?", default="both")
+    parser.add_argument("mode", choices=["en", "beta"], nargs="?", default="en")
+    parser.add_argument("--helper", type=Path, required=True)
     parser.add_argument("--reuse-from", type=Path)
     args = parser.parse_args()
     CACHE.mkdir(parents=True, exist_ok=True)
     MODELS.mkdir(parents=True, exist_ok=True)
     try:
-        print(" ".join(prepare_languages(args.mode, args.reuse_from)))
+        print(" ".join(prepare_languages(args.mode, args.reuse_from, args.helper)))
     except (Unavailable, ValueError) as error:
         sys.exit(str(error))

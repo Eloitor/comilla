@@ -1,0 +1,10 @@
+{
+  "weights": {
+    "url": "https://huggingface.co/nguyenvulebinh/auto_avsr_visual_trlrwlrs2lrs3vox2avsp_base/resolve/de73c3a0b4b275103a27f6a5a6b1d12a2a851867/model.safetensors",
+    "sha": "2fa62ba8750af78d45c5dcddc4eb48bb2187cc12a850903171c45302a8422981"
+  },
+  "tokens": {
+    "url": "https://raw.githubusercontent.com/mpc001/auto_avsr/182b62837773ab01052d4ac21ef1d2203ea7d267/spm/unigram/unigram5000_units.txt",
+    "sha": "29001d967ad290e28f6f1d7d47e07e314354bf67d3b1f494e936fa2fed9a9122"
+  }
+}

@@ -190,19 +190,11 @@ struct Dashboard: View {
 
 struct LanguagePicker: View {
     @Bindable var state: Dictation
-    @State private var showHelp = false
-
     var body: some View {
         if state.languages.count == 1 {
-            Button { showHelp = true } label: {
-                Label("\(state.language.title) only", systemImage: "info.circle")
-            }
-            .help("How to add another language")
-            .alert("Add another language", isPresented: $showHelp) {
-                Button("OK") {}
-            } message: {
-                Text("Quit Comilla. Run Scripts/install.sh both in the source folder. If a download is unavailable, see docs/models.md.")
-            }
+            Text(state.language.title)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(.secondary)
         } else {
             Picker("Dictation language", selection: $state.language) {
                 ForEach(state.languages, id: \.self) { Text($0.title).tag($0) }

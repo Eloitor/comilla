@@ -5,16 +5,16 @@
 <h1 align="center">Comilla</h1>
 <p align="center">
   <strong>Type with your lips on a Mac.</strong><br>
-  English and Spanish · Apple silicon · macOS 26.2+ · <a href="CHANGELOG.md">v0.3.0</a><br>
+  English only · Apple silicon · macOS 26.2+ · <a href="CHANGELOG.md">v0.3.0</a><br>
   <a href="README.es.md">Español</a> · <a href="#install">Install</a> · <a href="docs/guide.md">User guide</a> · <a href="docs/evaluation.md">Test results</a> · <a href="CONTRIBUTING.md">Contribute</a>
 </p>
 
-Click a text field. Press <kbd>Ctrl</kbd> + <kbd>P</kbd> and mouth a sentence. Comilla reads your lips with the camera. It types words at your cursor as the model settles on them. Press the same keys to stop. No microphone, clipboard or account required.
+Click a text field. Press <kbd>Ctrl</kbd> + <kbd>P</kbd> and mouth an English sentence. Comilla reads your lips with the camera. It types words at your cursor as the model settles on them. Press the same keys to stop. No microphone, clipboard or account required.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/images/ready-dark.png">
-    <img src="docs/images/ready.png" width="364" alt="Comilla with the camera off, English and Spanish options and both shortcuts enabled">
+    <img src="docs/images/ready.png" width="364" alt="Comilla with the camera off, English dictation and both shortcuts enabled">
   </picture>
 </p>
 
@@ -22,32 +22,19 @@ Click a text field. Press <kbd>Ctrl</kbd> + <kbd>P</kbd> and mouth a sentence. C
 
 ## Install
 
-This is a **source release** for research and private study. Read the [model terms](docs/models.md) first. You build the app on your Mac. The source archive contains no model weights.
+Use an Apple silicon Mac with macOS 26.2 or later and a camera. Allow 3 GB of free space. You need internet access once for the 1 GB English model. Read the [model terms](docs/models.md) before installation. This build is for research and private study.
 
-| You need | Details |
-| --- | --- |
-| Mac | Apple silicon, macOS 26.2 or later, and a camera |
-| Tools | [Xcode](https://developer.apple.com/xcode/) 26.4 or later with Swift 6.3+ and [uv](https://docs.astral.sh/uv/getting-started/installation/) |
-| First build | Internet access and about 6 GB free after Xcode. Both models download about 1.4 GB in total. The complete app takes about 922 MiB. |
+**Comilla 0.3.0 is a local preview.** The current disk image has an ad hoc signature. Apple has not notarized it. If [macOS cannot verify the app](https://support.apple.com/en-us/102445), use the [source build](#build-from-source) or wait for a notarized release.
 
-1. Open Xcode once. Complete its setup. Select Xcode under **Settings → Locations → Command Line Tools**.
-2. Install uv. If you have Homebrew, run `brew install uv` in Terminal.
-3. Unzip `Comilla-0.3.0-source.zip` in Downloads. If you cloned the repository, open Terminal in its root and skip the first command below.
-4. Quit any running copy of Comilla or Silent Prompt. Keep any unsent text first.
+1. Quit any running copy of Comilla or Silent Prompt. Keep any unsent text first.
+2. Open `Comilla-0.3.0.dmg`. Drag **Comilla** to **Applications**. Eject the disk image.
+3. Open **Comilla** from **Applications**. Click **Download English · 1 GB**. Comilla checks the files and prepares the model on this Mac.
 
-```sh
-cd ~/Downloads/Comilla-0.3.0
-Scripts/install.sh
-open ~/Applications/Comilla.app
-```
-
-The installer checks downloaded files, builds the app and signs it locally. It backs up the old app during an update. It needs no administrator privileges. [Update, restore or remove Comilla](docs/guide.md#update-or-remove-comilla).
-
-The installer tries both languages. If a host is unavailable, it can install just one. **Google Drive can limit Spanish downloads.** See [how to add Spanish](docs/models.md#add-spanish). Run `Scripts/install.sh both` to require both languages.
+The Mac download recognizes English only. [Spanish is a separate source beta](docs/models.md#spanish-beta). The [Spanish guide](README.es.md) also explains how to dictate in English.
 
 ## First use
 
-1. Choose **English** or **Español**. Allow **Camera** when prompted.
+1. Click **Continue to camera access**. Allow **Camera** when prompted.
 2. For direct typing, click **Open Accessibility Settings**. Turn on **Comilla** in **Privacy & Security → Accessibility**. You can also practice inside Comilla with just the camera.
 3. Click **Done**. Click a field in another app or an Orca prompt. The first update can replace selected text.
 4. Press **Ctrl P** or **⌘P**. Wait for the lip preview. Face the camera in good light. Mouth a short sentence such as “See you tomorrow.”
@@ -64,9 +51,23 @@ Open the smiling quotes in the menu bar for settings. Choose **… → Setup…*
 
 ## Privacy
 
-Comilla works offline after installation. Camera frames and the last result stay in memory on your Mac. The app saves no clips or transcript history. It stores settings and saved phrases in local preferences. Clear sensitive phrases before you remove the app.
+Comilla works offline after model setup. Camera frames and the last result stay in memory on your Mac. The app saves no clips or transcript history. It stores settings and saved phrases in local preferences. Clear sensitive phrases before you remove the app.
 
 Accessibility lets Comilla read the active field and its selection. Comilla checks focus before writing. It refuses secure fields and secure keyboard input. Some editors do not support direct typing. The destination app controls what happens to text after insertion.
+
+## Build from source
+
+Use [Xcode](https://developer.apple.com/xcode/) 26.4 or later with Swift 6.3+ and [uv](https://docs.astral.sh/uv/getting-started/installation/). Open Xcode once to complete setup. Select Xcode in **Settings → Locations → Command Line Tools**. If you have Homebrew, install uv with `brew install uv`.
+
+Unzip `Comilla-0.3.0-source.zip` in Downloads. If you cloned the repository, open Terminal in its root and skip the first command. Quit any running copy first.
+
+```sh
+cd ~/Downloads/Comilla-0.3.0
+Scripts/install.sh
+open ~/Applications/Comilla.app
+```
+
+The installer downloads and verifies English at build time. It signs the app locally. It backs up the old copy in your home Applications folder before replacing it. Keep only one active installation. [Update, restore or remove Comilla](docs/guide.md#update-or-remove-comilla).
 
 ## Project
 

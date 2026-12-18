@@ -3,7 +3,7 @@ import SwiftUI
 
 @main
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
-    private let state = Dictation()
+    private var state = Dictation()
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let window = NSWindow(
         contentRect: .zero, styleMask: [.titled, .closable, .fullSizeContentView],
@@ -24,6 +24,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        configureMenus()
+        window.delegate = self
+        window.isReleasedWhenClosed = false
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.title = "Comilla"
+        window.isMovableByWindowBackground = true
+        let files = ModelFiles()
+        if files.downloadsEnglish && state.languages.isEmpty {
+            present(ModelSetup(files: files) { [weak self] in
+                self?.state = Dictation(languages: files.languages)
+                self?.start()
+            })
+        } else {
+            start()
+        }
+    }
+
+    private func start() {
         guard !state.languages.isEmpty else {
             let alert = NSAlert()
             alert.messageText = "Comilla needs a language model"
@@ -32,7 +51,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             NSApp.terminate(nil)
             return
         }
-        configureMenus()
         Task { await Recognizer.prepare(language: state.language) }
         let defaults = UserDefaults.standard
         // Honor an earlier choice to disable global shortcuts on upgrade.
@@ -49,19 +67,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             NSApp.deactivate()
             self?.updateStatus()
         }
-        window.delegate = self
-        window.isReleasedWhenClosed = false
-        window.titleVisibility = .hidden
-        window.titlebarAppearsTransparent = true
-        window.title = "Comilla"
-        window.isMovableByWindowBackground = true
-        let panel = NSHostingController(rootView: Dashboard(state: state))
-        panel.safeAreaRegions = []
-        panel.sizingOptions = [.preferredContentSize, .intrinsicContentSize]
-        window.contentViewController = panel
-        window.setContentSize(panel.view.fittingSize)
-        window.center()
-
         hud.backgroundColor = .clear
         hud.isOpaque = false
         hud.hasShadow = false
@@ -70,8 +75,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         hud.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
         hud.contentView = NSHostingView(rootView: Indicator(state: state))
         hud.setContentSize(Indicator.size)
-        updateStatus()
-        showWindow()
+        present(Dashboard(state: state))
         let notifications = [NSWorkspace.willSleepNotification, NSWorkspace.screensDidSleepNotification,
                              NSWorkspace.sessionDidResignActiveNotification]
         for name in notifications {
@@ -104,6 +108,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     @objc private func statusClick() {
         if state.phase == .recording { state.toggle() } else { showWindow() }
+    }
+
+    private func present(_ content: some View) {
+        let panel = NSHostingController(rootView: content)
+        panel.safeAreaRegions = []
+        panel.sizingOptions = [.preferredContentSize, .intrinsicContentSize]
+        window.contentViewController = panel
+        window.setContentSize(panel.view.fittingSize)
+        window.center()
+        updateStatus()
+        showWindow()
     }
 
     private func showWindow() {

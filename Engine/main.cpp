@@ -74,8 +74,12 @@ static string decode(Model& model, const std::vector<uint8_t>& pixels, const Phr
 // Read one or more sequences of 88x88 grayscale mouth crops from a private pipe.
 // The high bit of the little-endian frame count marks a draft.
 int main(int argc, char** argv) {
-    if (argc != 2 && !(argc == 3 && std::string(argv[2]) == "--phrases")) return 2;
     try {
+        if (argc == 4 && std::string(argv[1]) == "--pack") {
+            lip::pack(argv[2], argv[3]);
+            return 0;
+        }
+        if (argc != 2 && !(argc == 3 && std::string(argv[2]) == "--phrases")) return 2;
         lip::Model model(argv[1]);
         lip::Phrases phrases;
         if (argc == 3) {

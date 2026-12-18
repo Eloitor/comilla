@@ -9,9 +9,17 @@ Open the smiling quotes in the menu bar. Click **… → Setup…** to repeat th
   <img src="images/practice.png" width="300" alt="The practice step shows the available shortcuts and a sentence to try.">
 </p>
 
+## Set up English
+
+The disk image contains the app and its native recognition engine. On first launch, click **Download English · 1 GB**. Keep the Mac online until preparation ends. Comilla verifies the model and vocabulary. It then stores them under `~/Library/Application Support/Comilla/Models/english-v1`. The camera stays off during this step.
+
+<p align="center"><img src="images/model.png" width="300" alt="The English setup screen shows the download size, terms and camera status."></p>
+
+If the download fails, check your connection and free space. Click **Try again**. If you cancel, you can start again later. A [source installation](../README.md#build-from-source) downloads the model at build time and skips this step.
+
 ## Set up the camera
 
-1. Choose **English** or **Español**. If the window shows only one language, [add the other model](models.md#add-spanish).
+1. The Mac release uses English. Only the [Spanish beta](models.md#spanish-beta) has a language switch.
 2. Click **Continue to camera access**. Click **Allow** in the macOS prompt.
 3. If you have already denied access, use **Open Camera Settings**. Turn on Comilla under **Privacy & Security → Camera**. If your Mac restricts camera use, check Screen Time or contact your administrator.
 
@@ -22,7 +30,7 @@ You can try Comilla with just the camera. Click **Try in Comilla without direct 
 Accessibility lets Comilla read the active field and enter text. Grant this permission only to a copy you trust.
 
 1. Click **Open Accessibility Settings**. You can also go to **System Settings → Privacy & Security → Accessibility**.
-2. Turn on **Comilla**. If it is missing, click **+** and choose `~/Applications/Comilla.app`.
+2. Turn on **Comilla**. If it is missing, click **+** and choose the installed Comilla app.
 3. Return to Comilla. Use **Check access again** if needed.
 4. Click **Done** to type in another app. **Practice in Comilla** keeps the result in the window.
 
@@ -34,7 +42,7 @@ macOS can keep a permission for a [previous local signature](https://developer.a
 
 1. Click **Already on or can’t find Comilla?** in setup. Click **Show Comilla in Finder** to locate the running copy.
 2. In **Accessibility**, select only the outdated **Comilla** or **Silent Prompt** entry. Click **−**.
-3. Click **+**. Choose the installed copy in `~/Applications`. Turn on its switch.
+3. Click **+**. Choose the installed copy in `/Applications` or `~/Applications`. Turn on its switch.
 4. Return to the app. Check for **Start dictation** or **Insert in a field…**.
 
 Apple explains [Accessibility access](https://support.apple.com/guide/mac-help/allow-accessibility-apps-to-access-your-mac-mh43185/mac) and [camera access](https://support.apple.com/guide/mac-help/control-access-to-the-camera-on-mac-mchlf6d108da/mac). You can turn either permission off in the same settings.
@@ -73,6 +81,7 @@ Each language has its own list of up to 50 phrases. Each phrase can have up to 1
 
 Keep any unsent text. Choose **… → Quit Comilla**. Closing the window leaves the app in the menu bar.
 
-- **Update** — Run `Scripts/install.sh` from the new source folder. The installer checks the previous app and reuses matching model files. It prints a backup path inside `.build`. Move that backup to a safe place before you remove the build folder. Reopen Comilla and check both permissions.
-- **Restore** — Quit Comilla. Move the new app out of `~/Applications`. Move the backup there and remove the final `.backup` from its name. Recheck permissions.
-- **Remove** — Clear saved phrases for each language first if you want to delete them. Quit Comilla. Turn off its permissions. Move the app to the Trash. The source folder can still contain models, build files and backups. Removing the app leaves its local preferences in place.
+- **Disk image update** — Open the new DMG. Drag the app into the same Applications folder. Eject the image. Launch the installed copy. Recheck permissions.
+- **Source update** — Run `Scripts/install.sh` from the new source folder. The installer checks the previous app and reuses matching model files. It prints a backup path inside `.build`. Move that backup to a safe place before you remove the build folder. Reopen Comilla and check both permissions.
+- **Restore a source build** — Quit Comilla. Move the new app out of `~/Applications`. Move the backup there and remove the final `.backup` from its name. Recheck permissions.
+- **Remove** — Clear saved phrases for each language first if you want to delete them. Quit Comilla. Turn off its permissions. Move the app to the Trash. For a disk image install, move `~/Library/Application Support/Comilla/Models` to the Trash to remove the downloaded model. A source folder can still contain models, build files and backups. Removing the app leaves its local preferences in place.

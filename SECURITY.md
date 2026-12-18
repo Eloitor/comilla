@@ -6,4 +6,4 @@ Include the app version, macOS version, installation method, expected result and
 
 If Comilla types in the wrong field, press the shortcut to stop. Quit it from the menu bar. Revoke its Accessibility access in **System Settings → Privacy & Security** while you investigate.
 
-The current release ships as source. Install from a trusted copy. Compare the release checksum with a value from a trusted channel. Review the build scripts before running them. The installer checks hashes for its model downloads and pinned Python packages. A local app signature does not establish a publisher’s identity.
+Use a trusted copy of the source or a verified disk image. The current DMG is a local preview. It has no Developer ID signature or Apple notarization. Compare the release checksum with a value from a trusted channel. Review the build scripts before running them. Both installation paths verify the files before preparing the model. Source builds also check the pinned Python packages. A local app signature does not establish a publisher’s identity.

@@ -157,7 +157,7 @@ private nonisolated struct Session: Sendable {
 
     @concurrent
     static func open(contents: URL, language: Language, phrases: Phrases?) async throws -> Session {
-        let model = contents.appending(path: "Resources/Models/\(language.rawValue)")
+        let model = ModelFiles(contents: contents).folder.appending(path: language.rawValue)
         let process = Process()
         let input = Pipe(), output = Pipe()
         process.executableURL = contents.appending(path: "MacOS/lipread")
