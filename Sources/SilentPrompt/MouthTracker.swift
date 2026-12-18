@@ -94,8 +94,7 @@ nonisolated final class MouthTracker {
         let handler = VNImageRequestHandler(cvPixelBuffer: pixelBuffer, orientation: .up)
         do { try handler.perform([request]) } catch { return nil }
 
-        // Single face: take the largest one.
-        guard let observation = request.results?.max(by: { area($0.boundingBox) < area($1.boundingBox) }),
+        guard request.results?.count == 1, let observation = request.results?.first,
               let landmarks = observation.landmarks,
               let eyeA = landmarks.leftEye, let eyeB = landmarks.rightEye,
               let outer = landmarks.outerLips, let inner = landmarks.innerLips
@@ -240,5 +239,3 @@ private nonisolated func extent(_ values: [Double]) -> Double {
     guard let low = values.min(), let high = values.max() else { return 0 }
     return high - low
 }
-
-private nonisolated func area(_ rect: CGRect) -> CGFloat { rect.width * rect.height }

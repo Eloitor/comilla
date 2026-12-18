@@ -150,6 +150,12 @@ protocol TextElement: AnyObject {
     func isSameElement(as other: any TextElement) -> Bool
 }
 
+private extension TextElement {
+    var selectionRange: NSRange? {
+        range(kAXSelectedTextRangeAttribute).map { NSRange(location: $0.location, length: $0.length) }
+    }
+}
+
 /// The text field that had keyboard focus when dictation started.
 ///
 /// `insert(_:)` writes only into that same field. It refuses secure fields and
@@ -161,6 +167,7 @@ final class TextTarget {
     private let currentFocus: () -> (any TextElement)?
     private let secureInputEnabled: () -> Bool
     private let settleDelays: [TimeInterval]
+    private let initialSelection: NSRange?
 
     init(
         element: any TextElement,
@@ -172,6 +179,7 @@ final class TextTarget {
         self.currentFocus = currentFocus
         self.secureInputEnabled = secureInputEnabled
         self.settleDelays = settleDelays
+        initialSelection = element.selectionRange
     }
 
     /// Captures the focused editable text element. Returns nil when there is no
@@ -193,7 +201,8 @@ final class TextTarget {
         guard !text.isEmpty,
               let focused = currentFocus(),
               focused.isSameElement(as: element),
-              isUsable(element)
+              isUsable(element),
+              initialSelection == element.selectionRange
         else { return false }
 
         if element.isSettable(kAXSelectedTextAttribute) {
@@ -212,7 +221,12 @@ final class TextTarget {
 
     func isUsable(_ candidate: any TextElement) -> Bool {
         guard !secureInputEnabled(), !Self.isSecure(candidate) else { return false }
-        return candidate.isSettable(kAXSelectedTextAttribute) || candidate.isSettable(kAXValueAttribute)
+        return candidate.isSettable(kAXSelectedTextAttribute) || canReplaceValue(of: candidate)
+    }
+
+    private func canReplaceValue(of field: any TextElement) -> Bool {
+        // Replacing a whole rich text document can erase its formatting.
+        field.string(kAXRoleAttribute) == kAXTextFieldRole && field.isSettable(kAXValueAttribute)
     }
 
     static func isSecure(_ element: any TextElement) -> Bool {
@@ -222,7 +236,7 @@ final class TextTarget {
 
     /// Fallback for fields that do not accept AXSelectedText.
     private func replaceValue(with text: String) -> Bool {
-        guard element.isSettable(kAXValueAttribute),
+        guard canReplaceValue(of: element),
               let value = element.string(kAXValueAttribute),
               let selection = element.range(kAXSelectedTextRangeAttribute),
               let edit = Self.replacing(selection, in: value, with: text),
@@ -245,7 +259,7 @@ final class TextTarget {
     /// and the caret location after the inserted text.
     static func replacing(_ range: CFRange, in value: String, with text: String) -> (value: String, caret: Int)? {
         let utf16 = value.utf16
-        guard range.location >= 0, range.length >= 0, range.location + range.length <= utf16.count else {
+        guard range.location >= 0, range.length >= 0, range.location <= utf16.count - range.length else {
             return nil
         }
         let start = utf16.index(utf16.startIndex, offsetBy: range.location)

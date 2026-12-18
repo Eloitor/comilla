@@ -222,6 +222,25 @@ struct TextTargetTests {
         #expect(field.writes.isEmpty)
     }
 
+    @Test func rejectsMovedCursorForBothInsertionMethods() {
+        for selectedText in [true, false] {
+            let field = FakeElement(value: "abcd")
+            if !selectedText { field.settable.remove(kAXSelectedTextAttribute) }
+            let target = makeTarget(field)
+            field.selection = CFRange(location: 0, length: 1)
+            #expect(!target.insert("x"))
+            #expect(field.writes.isEmpty)
+        }
+    }
+
+    @Test func doesNotOverwriteRichTextWhenSelectionIsReadOnly() {
+        let field = FakeElement(value: "title")
+        field.attributes[kAXRoleAttribute] = kAXTextAreaRole
+        field.settable.remove(kAXSelectedTextAttribute)
+        #expect(!makeTarget(field).insert("x"))
+        #expect(field.writes.isEmpty)
+    }
+
     @Test func rejectsChangedOrMissingFocus() {
         let field = FakeElement()
         let other = FakeElement()

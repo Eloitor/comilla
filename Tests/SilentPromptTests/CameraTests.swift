@@ -76,7 +76,14 @@ private func correlation(_ a: Data, _ b: Data) -> Double {
         #expect(openness.max()! > 0.3)
     }
 
-    /// Rotation, scale, position and pixel format of the source must not change the crop.
+    @Test(.enabled(if: hasFixture)) func twoFacesDoNotSelectAnotherSpeaker() async throws {
+        let frames = try await decode(fixture)
+        let face = CIImage(cvPixelBuffer: frames[frames.count / 2].buffer)
+        let pair = face.transformed(by: .init(translationX: face.extent.width, y: 0)).composited(over: face)
+        let buffer = try render(pair, width: 512, height: 256)
+        #expect(MouthTracker().frame(buffer, time: 0) == nil)
+    }
+
     @Test(.enabled(if: hasFixture)) func cropIsNormalized() async throws {
         let frames = try await decode(fixture)
         let source = frames[frames.count / 2].buffer
