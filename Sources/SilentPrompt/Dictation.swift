@@ -37,8 +37,7 @@ final class Dictation {
     private(set) var seconds = 0
     private(set) var hasAccess = AXIsProcessTrusted()
     private(set) var cameraBlocked = false
-    private(set) var shortcutEnabled = false
-    private(set) var shortcutConflict = false
+    let shortcuts = [Shortcut(.control), Shortcut(.command)]
     private(set) var transcript = ""
     private(set) var draft = ""
     private(set) var pending = ""
@@ -48,10 +47,10 @@ final class Dictation {
     var changed: () -> Void = {}
     var openWindow: () -> Void = {}
 
-    @ObservationIgnored private let shortcut = Shortcut()
     @ObservationIgnored private let camera = Camera()
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private var timer: Task<Void, Never>?
+    @ObservationIgnored private var accessCheck: Task<Void, Never>?
     @ObservationIgnored private var recognizer: Recognizer?
     @ObservationIgnored private var target: TextTarget?
     @ObservationIgnored private var lastPreview = -Double.infinity
@@ -71,7 +70,7 @@ final class Dictation {
             if preview == nil { "Face the camera" }
             else if previewOnly { "Preview" }
             else if let destination { "Typing in \(destination)" }
-            else { "Typing paused" }
+            else { "Recording" }
         case .reading: "Finishing…"
         case .inserted: "Typed \(wordCount)"
         case .review: "Ready to insert"
@@ -85,19 +84,13 @@ final class Dictation {
         cameraBlocked = access == .denied || access == .restricted
     }
 
-    func setShortcut(_ enabled: Bool) {
-        shortcutConflict = false
+    func setShortcut(_ shortcut: Shortcut, enabled: Bool) {
         if enabled {
-            do {
-                try shortcut.register { [weak self] in self?.toggle() }
-            } catch {
-                shortcutConflict = true
-            }
+            try? shortcut.register { [weak self] in self?.toggle() }
         } else {
             shortcut.unregister()
         }
-        shortcutEnabled = shortcut.isRegistered
-        UserDefaults.standard.set(!enabled, forKey: "shortcutOff")
+        UserDefaults.standard.set(!enabled, forKey: shortcut.key.preference)
     }
 
     func toggle() {
@@ -106,10 +99,14 @@ final class Dictation {
         case .starting: cancel()
         case .recording: stop()
         case .reading: break
-        default:
-            refreshAccess()
-            if hasAccess { start() } else { openWindow() }
+        default: start()
         }
+    }
+
+    func startFromWindow() {
+        guard !phase.active else { return }
+        phase = .waiting
+        chooseField()
     }
 
     func previewCamera() {
@@ -126,11 +123,6 @@ final class Dictation {
     private func start(previewOnly: Bool = false) {
         refreshAccess()
         let app = previewOnly ? nil : externalApp
-        if !previewOnly && app == nil {
-            phase = .waiting
-            chooseField()
-            return
-        }
         work?.cancel()
         reset()
         self.previewOnly = previewOnly
@@ -138,14 +130,13 @@ final class Dictation {
         seconds = 0
         phase = .starting
         work = Task { [self] in
+            // A shortcut must never activate the dashboard or move the caret.
+            // If direct typing is unavailable, keep the words for Insert.
+            guard !Task.isCancelled else { return }
             if hasAccess, let app {
                 let field = await TextTarget.capture(in: app.processIdentifier)
                 guard !Task.isCancelled else { return }
-                guard let field else {
-                    phase = .waiting
-                    return
-                }
-                destination = app.localizedName ?? "text field"
+                if field != nil { destination = app.localizedName ?? "text field" }
                 target = field
             }
             let allowed = await AVCaptureDevice.requestAccess(for: .video)
@@ -304,6 +295,19 @@ final class Dictation {
         let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
         _ = AXIsProcessTrustedWithOptions(options)
         openSettings("Accessibility")
+        // Settings stays in front when the user grants access.
+        accessCheck?.cancel()
+        accessCheck = Task {
+            for _ in 0..<90 {
+                do { try await Task.sleep(for: .seconds(1)) } catch { return }
+                if AXIsProcessTrusted() {
+                    hasAccess = true
+                    // The floating bar may have closed while Settings was open.
+                    if phase == .review { changed() }
+                    return
+                }
+            }
+        }
     }
 
     func openSettings(_ pane: String) {

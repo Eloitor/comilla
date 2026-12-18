@@ -2,6 +2,7 @@ import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
 import Foundation
+import Observation
 
 // MARK: - Global shortcut
 
@@ -10,34 +11,43 @@ enum ShortcutError: Error, Equatable {
     case registerFailed(OSStatus)
 }
 
-/// A global Cmd+P toggle that uses a Carbon hot key.
-///
-/// The action runs once for each key press. Holding the keys does not repeat it.
-/// While the shortcut is registered, other apps do not get Cmd+P (Print).
-/// Call `unregister()` to give Cmd+P back to the system.
+/// Each shortcut owns its registration so a conflict does not disable the other key.
 @MainActor
+@Observable
 final class Shortcut {
-    private var registration: HotKeyRegistration?
+    enum Key {
+        case control, command
 
-    init() {}
+        var label: String { self == .control ? "Ctrl P" : "⌘P" }
+        var preference: String { self == .control ? "controlShortcutOff" : "shortcutOff" }
+    }
+
+    let key: Key
+    private var registration: HotKeyRegistration?
+    private(set) var conflict = false
+
+    init(_ key: Key = .command) {
+        self.key = key
+    }
 
     var isRegistered: Bool { registration != nil }
 
     var hotKeyID: EventHotKeyID? { registration?.hotKeyID }
 
-    /// Registers Cmd+P. A second call replaces the earlier action.
+    /// A second call replaces the earlier action.
     func register(_ action: @escaping @MainActor () -> Void) throws {
         unregister()
+        defer { conflict = registration == nil }
         registration = try HotKeyRegistration(
             keyCode: UInt32(kVK_ANSI_P),
-            modifiers: UInt32(cmdKey),
+            modifiers: UInt32(key == .control ? controlKey : cmdKey),
             action: action
         )
     }
 
-    /// Releases Cmd+P. It is safe to call this more than once.
     func unregister() {
         registration = nil
+        conflict = false
     }
 }
 
@@ -142,6 +152,7 @@ private nonisolated let hotKeyEventHandler: EventHandlerUPP = { _, event, userDa
 @MainActor
 protocol TextElement: AnyObject {
     var processID: pid_t? { get }
+    var isTerminalInput: Bool { get }
     func string(_ attribute: String) -> String?
     func range(_ attribute: String) -> CFRange?
     func isSettable(_ attribute: String) -> Bool
@@ -159,14 +170,14 @@ private extension TextElement {
 /// The text field that had keyboard focus when dictation started.
 ///
 /// `insert(_:)` writes only into that same field and can run once for each
-/// chunk of a dictation. Each write must leave the caret where the target
-/// expects it, so a later chunk goes directly after the earlier one. When the
-/// user moves the caret or focus, it refuses. It refuses secure fields and
-/// never writes to the clipboard.
+/// chunk of a dictation. In a document, check the caret after every write.
+/// A terminal owns its cursor and receives text through a hidden input.
+/// Always check focus and secure input. Never write to the clipboard.
 /// The caller must check Accessibility permission and handle a `false` result.
 @MainActor
 final class TextTarget {
     private let element: any TextElement
+    private let terminal: Bool
     private let currentFocus: () -> (any TextElement)?
     private let secureInputEnabled: () -> Bool
     private let settleDelays: [Duration]
@@ -184,10 +195,11 @@ final class TextTarget {
         settleDelays: [Duration] = [.milliseconds(10), .milliseconds(20), .milliseconds(50), .milliseconds(120)]
     ) {
         self.element = element
+        terminal = element.isTerminalInput
         self.currentFocus = currentFocus
         self.secureInputEnabled = secureInputEnabled
         self.settleDelays = settleDelays
-        expectedSelection = element.selectionRange
+        expectedSelection = terminal ? nil : element.selectionRange
     }
 
     /// Captures the focused editable text element. Returns nil when there is no
@@ -222,10 +234,16 @@ final class TextTarget {
         guard !isStopped, !transcript.isEmpty,
               transcript.rangeOfCharacter(from: .controlCharacters) == nil, stillFocused()
         else { return false }
-        let before = element.string(kAXValueAttribute)
+        // xterm forwards the input, then resets its hidden text area.
+        // Its value and selection do not represent the terminal prompt.
+        let before = terminal ? nil : element.string(kAXValueAttribute)
         let text = Self.spaced(transcript, in: before, at: expectedSelection, after: lastTypedCharacter)
         // Do not fall back after a reported success: a late update could insert the text twice.
         if element.isSettable(kAXSelectedTextAttribute), element.set(kAXSelectedTextAttribute, string: text) {
+            if terminal {
+                lastTypedCharacter = text.last
+                return true
+            }
             return await confirm(text, replacing: expectedSelection, in: before)
         }
         guard let before, stillFocused(), element.string(kAXValueAttribute) == before else { return false }
@@ -235,12 +253,12 @@ final class TextTarget {
     private func stillFocused() -> Bool {
         guard !Task.isCancelled, let focused = currentFocus(), focused.isSameElement(as: element),
               isUsable(element) else { return false }
-        return element.selectionRange == expectedSelection
+        return terminal || element.selectionRange == expectedSelection
     }
 
     func isUsable(_ candidate: any TextElement) -> Bool {
         guard !secureInputEnabled(), !Self.isSecure(candidate) else { return false }
-        return candidate.isSettable(kAXSelectedTextAttribute) || canReplaceValue(of: candidate)
+        return candidate.isSettable(kAXSelectedTextAttribute) || (!terminal && canReplaceValue(of: candidate))
     }
 
     private func canReplaceValue(of field: any TextElement) -> Bool {
@@ -310,14 +328,14 @@ final class TextTarget {
     /// it before a word. It changes nothing when it replaces selected text.
     static func spaced(_ chunk: String, in value: String?, at selection: NSRange?,
                        after lastTyped: Character? = nil) -> String {
-        guard let first = chunk.first, let last = chunk.last, !first.isWhitespace,
-              let selection, selection.length == 0, selection.location >= 0
-        else { return chunk }
+        guard let first = chunk.first, let last = chunk.last, !first.isWhitespace else { return chunk }
+        if let selection, selection.length != 0 || selection.location < 0 { return chunk }
         var previous = lastTyped
         var next: Character?
         if let value {
             let utf16 = value.utf16
-            guard let index = utf16.index(utf16.startIndex, offsetBy: selection.location, limitedBy: utf16.endIndex),
+            guard let selection,
+                  let index = utf16.index(utf16.startIndex, offsetBy: selection.location, limitedBy: utf16.endIndex),
                   let caret = index.samePosition(in: value) else { return chunk }
             previous = value[..<caret].last
             next = value[caret...].first
@@ -386,20 +404,26 @@ final class AXTextElement: TextElement {
 
     /// The focused element inside one app.
     static func focused(in app: AXUIElement) -> AXTextElement? {
-        AXUIElementSetMessagingTimeout(app, 1.0)
+        let application = AXTextElement(app)
         if let focused = copyElement(app, kAXFocusedUIElementAttribute) {
             return AXTextElement(focused)
         }
-        // Electron apps expose their tree only after an assistive app asks for it.
-        guard AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue) == .success,
-              let focused = copyElement(app, kAXFocusedUIElementAttribute)
-        else { return nil }
+        // A newly opened Chromium editor may report no focus until a client
+        // reads the application role. Electron also supports an explicit request.
+        _ = application.string(kAXRoleAttribute)
+        _ = AXUIElementSetAttributeValue(app, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+        guard let focused = copyElement(app, kAXFocusedUIElementAttribute) else { return nil }
         return AXTextElement(focused)
     }
 
     var processID: pid_t? {
         var pid: pid_t = 0
         return AXUIElementGetPid(element, &pid) == .success ? pid : nil
+    }
+
+    var isTerminalInput: Bool {
+        let classes = copyValue("AXDOMClassList") as? [String]
+        return classes?.contains("xterm-helper-textarea") == true
     }
 
     func string(_ attribute: String) -> String? {
@@ -438,34 +462,45 @@ final class AXTextElement: TextElement {
     }
 
     // WebKit can acknowledge AXSelectedText and leave the field unchanged.
-    // Deliver Unicode directly to the original app, without a physical key or modifiers.
+    // Deliver Unicode directly to the original app without modifiers.
     private func insertWebText(_ text: String) -> Bool {
         guard let pid = processID, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
-              CGPreflightPostEventAccess(), selectionRange != nil
+              CGPreflightPostEventAccess(), selectionRange != nil,
+              let events = Self.webEvents(for: text, terminal: isTerminalInput)
         else { return false }
+        for event in events { event.postToPid(pid) }
+        return true
+    }
+
+    // Prepare the full group before posting any keys. A failure must not
+    // leave a partial write in the field.
+    static func webEvents(for text: String, terminal: Bool) -> [CGEvent]? {
         // Some apps read only the first 20 UTF-16 units of one event. Split
         // between characters so no event holds half of a character.
+        // xterm treats a multi-character event as a composition update.
+        let limit = terminal ? 1 : 20
+        // With the unmapped key, xterm can leave only the spaces in its
+        // text area. macOS can then convert two of those spaces to a period.
+        let key: CGKeyCode = terminal ? 0 : 0xffff
         var pieces: [[UniChar]] = [[]]
         for character in text {
             let units = Array(String(character).utf16)
-            if !pieces[pieces.count - 1].isEmpty, pieces[pieces.count - 1].count + units.count > 20 {
+            if !pieces[pieces.count - 1].isEmpty, pieces[pieces.count - 1].count + units.count > limit {
                 pieces.append([])
             }
             pieces[pieces.count - 1] += units
         }
-        // Create every event first, so a failure cannot leave a partial write.
         var events: [CGEvent] = []
         for characters in pieces {
             for keyDown in [true, false] {
-                guard let event = CGEvent(keyboardEventSource: nil, virtualKey: 0xffff, keyDown: keyDown)
-                else { return false }
+                guard let event = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: keyDown)
+                else { return nil }
                 event.flags = []
                 event.keyboardSetUnicodeString(stringLength: characters.count, unicodeString: characters)
                 events.append(event)
             }
         }
-        for event in events { event.postToPid(pid) }
-        return true
+        return events
     }
 
     func set(_ attribute: String, range: CFRange) -> Bool {

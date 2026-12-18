@@ -8,18 +8,19 @@ Lip reading is experimental. The model can miss words or predict a different sen
 
 1. Open **Silent Prompt** and choose a language.
 2. Click **Enable direct typing**. In **System Settings → Privacy & Security → Accessibility**, turn on **Silent Prompt**. If it is missing, add the app from `~/Applications`.
-3. Click in a text field. Select any text you want to replace.
-4. Press **⌘P**. Allow camera access the first time.
+3. Click the field or terminal prompt where you want the words.
+4. Press **Ctrl P** or **⌘P**. Allow camera access the first time.
 5. Face the camera in good light. Wait for the lip preview. Mouth a short sentence at a natural pace.
-6. Watch the words appear in the field. Pause between sentences. Press **⌘P** again to stop the camera and finish the last words.
+6. Watch the words appear in the field. Pause between sentences. Press the shortcut again to stop the camera and finish the last words.
 
-The first update replaces selected text. Later updates continue at the new cursor position. Draft words in the floating bar can change as you continue. The app leaves words it has already typed in place. It never presses Return.
+In a text field, the first update replaces selected text. Later updates continue at the new cursor position. In an Orca terminal, the shell or prompt controls the cursor. Put the cursor where you want the text. Leave it there until dictation stops. Silent Prompt never presses Return.
 
-- **Change of focus.** If the field or cursor changes, Silent Prompt stops typing. Press **⌘P** to finish. Click the field you want, then click **Insert** in the floating bar. Only the remaining words go into that field. If the bar closes, open the window from the menu bar and choose **Insert in a field…**.
+- **Typing needs Accessibility.** You can start recording before you grant access. Silent Prompt keeps the result in memory. Stop dictation and click **Enable** in the floating bar. Turn on **Silent Prompt** in Accessibility. Return to the field and click **Insert**.
+- **Change of focus.** If the field changes, Silent Prompt stops typing. It also checks the cursor in normal text fields. Press the shortcut to finish. Click the field you want, then click **Insert** in the floating bar. Only the remaining words go into that field. If the bar closes, open the window from the menu bar and choose **Insert in a field…**.
 - **Start from the window.** Click **Start dictation**. Click a field, then click **Start** in the floating bar.
 - **Try the camera.** Click **Preview** to try dictation inside the app. Preview needs only camera access. To send the result to another app, enable direct typing and use **Insert in a field…**.
 - **Cancel.** Click **×** to discard the remaining words. Words already in the field stay there. The app stops at two minutes. It cancels if the camera disconnects or it loses sight of the face for 12 seconds.
-- **Restore Print.** The app takes over **⌘P** while the shortcut is on. Turn off **Shortcut** to restore Print. To quit, open the menu bar icon and choose **… → Quit Silent Prompt**.
+- **Shortcuts.** Turn off **Ctrl P** to restore terminal history. Turn off **⌘P** to restore Print. You can use either shortcut on its own. To quit, open the menu bar icon and choose **… → Quit Silent Prompt**.
 
 ## Use saved phrases
 
@@ -52,7 +53,7 @@ The first build downloads the model files and Python build tools. It checks the 
 
 ## Run the checks
 
-Quit the running app first to release **⌘P**. Build the bundle before running the video checks. Install FFmpeg for the test clips.
+Quit the running app first to release both shortcuts. Build the bundle before running the video checks. Install FFmpeg for the test clips.
 
 ```sh
 swift test
@@ -73,7 +74,9 @@ The following checks used one Mac. These small samples do not predict accuracy f
 
 These checks used a muted video in place of the camera. The test sent the shortcut events to the app and used a local Mac text view in place of another app. It started the clip three seconds after launch. Times start at the first frame. The English example matched the reference. The Spanish example missed the opening “Y”.
 
-Separate checks used the actual ⌘P shortcut and focused fields in a native Mac app and a Chromium rich-text editor. The app also inserted successive updates in WebKit text areas and rich-text editors.
+In an isolated Orca terminal, **Ctrl P** started and stopped a replay of the muted English clip. The prompt received three updates before stop. The last words arrived 0.15 seconds after stop. The text received by the terminal and the line on screen both matched the sentence. A separate check sent six groups of English and Spanish text with accents and punctuation.
+
+Other checks used **⌘P** with focused fields in a native Mac app and a Chromium rich-text editor. WebKit text areas and rich-text editors also accepted successive updates.
 
 | Additional recognition checks | Result |
 | --- | --- |

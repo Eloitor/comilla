@@ -28,6 +28,43 @@ private func sendHotKey(_ id: EventHotKeyID, kind: Int) -> OSStatus {
 @MainActor
 @Suite(.serialized)
 struct ShortcutTests {
+    @Test func controlAndCommandEachToggleOnceAndCanBeReleasedSeparately() throws {
+        var calls: [Shortcut.Key] = []
+        let control = Shortcut(.control)
+        let command = Shortcut(.command)
+        try control.register { calls.append(.control) }
+        try command.register { calls.append(.command) }
+        let first = try #require(control.hotKeyID)
+        let second = try #require(command.hotKeyID)
+        for id in [first, second] {
+            sendHotKey(id, kind: kEventHotKeyPressed)
+            sendHotKey(id, kind: kEventHotKeyPressed)
+            sendHotKey(id, kind: kEventHotKeyReleased)
+        }
+        command.unregister()
+        #expect(control.isRegistered && !command.isRegistered)
+        #expect(sendHotKey(second, kind: kEventHotKeyPressed) == OSStatus(eventNotHandledErr))
+        sendHotKey(first, kind: kEventHotKeyPressed)
+        #expect(calls == [.control, .command, .control])
+    }
+
+    @Test func shortcutStartsWithoutOpeningTheWindowOrAskingForAnotherField() {
+        let state = Dictation()
+        var opened = false
+        var choseField = false
+        state.openWindow = { opened = true }
+        state.chooseField = { choseField = true }
+        state.toggle()
+        #expect(state.phase == .starting)
+        #expect(!opened && !choseField)
+        // Stop synchronously before the camera starts.
+        state.toggle()
+        #expect(state.phase == .idle)
+        state.startFromWindow()
+        #expect(state.phase == .waiting && choseField)
+        state.cancel()
+    }
+
     @Test func registerAndUnregisterToggleState() throws {
         let shortcut = Shortcut()
         #expect(!shortcut.isRegistered)
@@ -117,6 +154,8 @@ private final class FakeElement: TextElement {
     var concealsValue = false
     private var pending: String?
     var writes: [String] = []
+    var isTerminalInput = false
+    var terminalText = ""
     let processID: pid_t? = 42
 
     init(value: String = "", selection: CFRange? = nil) {
@@ -160,6 +199,11 @@ private final class FakeElement: TextElement {
         writes.append(attribute)
         if attribute == kAXSelectedTextAttribute {
             if rejectsSelectedText { return false }
+            if isTerminalInput {
+                terminalText += string
+                selection = CFRange(location: 0, length: 0)
+                return true
+            }
             guard appliesSelectedText else { return true }
             if selectedTextDelay > 0 { pending = string } else { apply(string) }
             return true
@@ -193,6 +237,67 @@ private func makeTarget(
 
 @MainActor
 struct TextTargetTests {
+    @Test(arguments: [false, true])
+    func webEventsKeepWordsAndAccentsInOrder(terminal: Bool) throws {
+        let text = "¿Qué tal? ¡Estoy aquí! Mañana."
+        let events = try #require(AXTextElement.webEvents(for: text, terminal: terminal))
+        let pieces = terminal ? text.map(String.init) : [String(text.prefix(20)), String(text.dropFirst(20))]
+        try #require(events.count == pieces.count * 2)
+        for (index, event) in events.enumerated() {
+            #expect(event.type == (index.isMultiple(of: 2) ? .keyDown : .keyUp))
+            #expect(event.flags.isEmpty)
+            #expect(event.getIntegerValueField(.keyboardEventKeycode) == (terminal ? 0 : 0xffff))
+            var units = [UniChar](repeating: 0, count: 20)
+            var count = 0
+            event.keyboardGetUnicodeString(maxStringLength: units.count, actualStringLength: &count,
+                                           unicodeString: &units)
+            #expect(String(decoding: units.prefix(count), as: UTF16.self) == pieces[index / 2])
+        }
+    }
+
+    @Test func terminalKeepsReceivingWordsWhenItsHiddenCaretResets() async {
+        let field = FakeElement(value: "unrelated input")
+        field.isTerminalInput = true
+        let target = makeTarget(field)
+        #expect(await target.insert("So this is"))
+        #expect(await target.insert("part"))
+        #expect(await target.insert("of the"))
+        #expect(await target.insert("test"))
+        #expect(field.terminalText == "So this is part of the test")
+        #expect(field.attributes[kAXValueAttribute] == "unrelated input")
+    }
+
+    @Test func terminalChecksFocusAndSecurityBeforeEveryWrite() async {
+        let field = FakeElement()
+        field.isTerminalInput = true
+        var focus = field
+        var secured = false
+        let target = makeTarget(field, focus: { focus }, secureInput: { secured })
+        #expect(await target.insert("Hola"))
+        secured = true
+        #expect(!(await target.insert("secreto")))
+        secured = false
+        #expect(!(await target.insert("send\n")))
+        field.attributes[kAXSubroleAttribute] = kAXSecureTextFieldSubrole
+        #expect(!(await target.insert("secret")))
+        field.attributes[kAXSubroleAttribute] = nil
+        focus = FakeElement()
+        #expect(!(await target.insert("other field")))
+        #expect(field.terminalText == "Hola")
+        #expect(focus.writes.isEmpty)
+    }
+
+    @Test func aTerminalNeverReplacesTheEntireValue() async {
+        let field = FakeElement(value: "buffer")
+        field.isTerminalInput = true
+        field.rejectsSelectedText = true
+        #expect(!(await makeTarget(field).insert("secret")))
+        field.settable.remove(kAXSelectedTextAttribute)
+        #expect(!(await makeTarget(field).insert("secret")))
+        #expect(field.attributes[kAXValueAttribute] == "buffer")
+        #expect(field.writes == [kAXSelectedTextAttribute])
+    }
+
     @Test(arguments: [false, true])
     func capturesWebFieldThatAppearsAfterFirstRequest(secure: Bool) async {
         let field = FakeElement()

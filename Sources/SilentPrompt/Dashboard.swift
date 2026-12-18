@@ -4,8 +4,8 @@ struct Dashboard: View {
     @Bindable var state: Dictation
     @Environment(\.colorScheme) private var scheme
 
-    private var shortcut: Binding<Bool> {
-        Binding(get: { state.shortcutEnabled }, set: state.setShortcut)
+    private func binding(for shortcut: Shortcut) -> Binding<Bool> {
+        Binding(get: { shortcut.isRegistered }, set: { state.setShortcut(shortcut, enabled: $0) })
     }
 
     var body: some View {
@@ -37,7 +37,10 @@ struct Dashboard: View {
             .frame(maxWidth: .infinity, minHeight: 38)
             .overlay(alignment: .trailing) {
                 Menu {
-                    Toggle("Use ⌘P for dictation", isOn: shortcut).disabled(state.phase.active)
+                    ForEach(state.shortcuts, id: \.key) { shortcut in
+                        Toggle("Use \(shortcut.key.label) for dictation", isOn: binding(for: shortcut))
+                            .disabled(state.phase.active)
+                    }
                     Button("Preview camera") { state.previewCamera() }
                         .disabled(state.phase.active || state.cameraBlocked)
                     Divider()
@@ -83,22 +86,22 @@ struct Dashboard: View {
             .buttonStyle(.plain)
             .help("Save phrases for \(state.language.title)")
             Divider().padding(.leading, 30)
-            HStack(spacing: 6) {
-                setting("keyboard", state.shortcutConflict ? "Shortcut unavailable" : "Shortcut")
+            HStack(spacing: 16) {
+                setting("keyboard", "Shortcuts")
                 Spacer()
-                ForEach(["⌘", "P"], id: \.self) { symbol in
-                    Text(symbol).font(.system(size: 12, weight: .medium))
-                        .frame(width: 23, height: 21)
-                        .background(.primary.opacity(0.055), in: RoundedRectangle(cornerRadius: 5))
-                        .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(.primary.opacity(0.12)) }
-                        .accessibilityHidden(true)
-                }
-                if state.shortcutConflict {
-                    Button("Retry") { state.setShortcut(true) }.padding(.leading, 6)
-                } else {
-                    Toggle("Use ⌘P to start and stop dictation", isOn: shortcut)
-                        .toggleStyle(.switch).labelsHidden().controlSize(.small).padding(.leading, 6)
-                        .help("Turn off to restore Print in other apps")
+                ForEach(state.shortcuts, id: \.key) { shortcut in
+                    if shortcut.conflict {
+                        Button("Retry \(shortcut.key.label)") { state.setShortcut(shortcut, enabled: true) }
+                            .controlSize(.small).help("Shortcut unavailable. Check other apps.")
+                    } else {
+                        Toggle(shortcut.key.label, isOn: binding(for: shortcut))
+                            .font(.system(size: 12, weight: .medium))
+                            .toggleStyle(.switch).controlSize(.small)
+                            .accessibilityLabel("Use \(shortcut.key.label) to start and stop dictation")
+                            .help(shortcut.key == .control
+                                ? "Turn off to restore the previous command in terminals"
+                                : "Turn off to restore Print in other apps")
+                    }
                 }
             }
             .frame(height: 43)
@@ -156,7 +159,7 @@ struct Dashboard: View {
                 return ("Open Camera Settings", "arrow.up.right", { state.openSettings("Camera") })
             }
             if !state.hasAccess { return ("Enable direct typing", "arrow.up.right", state.requestInsertion) }
-            return ("Start dictation", nil, state.toggle)
+            return ("Start dictation", nil, state.startFromWindow)
         }
     }
 }
@@ -307,7 +310,8 @@ private struct Viewfinder: View {
         }
         if !state.hasAccess { return "Allow Accessibility to type in other apps." }
         if state.phrases.enabled { return "Pause between each of your saved phrases." }
-        if state.shortcutEnabled { return "Click a text field and press ⌘P to start or stop." }
+        let keys = state.shortcuts.filter(\.isRegistered).map(\.key.label)
+        if !keys.isEmpty { return "Click a field and press \(keys.joined(separator: " or "))." }
         return "Start dictation, then click a text field."
     }
 }
@@ -413,8 +417,11 @@ struct Indicator: View {
             } else if state.phase == .waiting {
                 Button("Start") { state.toggle() }.foregroundStyle(Color.coral)
             } else if !state.phase.active {
-                if !state.pending.isEmpty && state.hasAccess {
-                    Button("Insert") { state.insertPending() }.foregroundStyle(Color.coral)
+                if !state.pending.isEmpty {
+                    Button(state.hasAccess ? "Insert" : "Enable") { state.insertPending() }
+                        .foregroundStyle(Color.coral)
+                } else if state.cameraBlocked {
+                    Button("Settings") { state.openSettings("Camera") }.foregroundStyle(Color.coral)
                 } else {
                     Button("Open") { state.openWindow() }.foregroundStyle(Color.coral)
                 }
@@ -446,7 +453,8 @@ struct Indicator: View {
         switch state.phase {
         case .waiting: return "Click a field, then start"
         case .inserted: return state.destination ?? state.language.title
-        case .recording where state.destination == nil && !state.previewOnly: return "Stop, then insert"
+        case .recording where state.destination == nil && !state.previewOnly:
+            return state.hasAccess ? "Stop, then choose a field" : "Typing needs Accessibility"
         case .recording where !state.draft.isEmpty: return state.draft
         case .recording where state.preview == nil: return "Keep one face in view"
         case .review: return state.hasAccess ? "Click a field, then insert" : "Enable direct typing"

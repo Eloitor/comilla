@@ -26,7 +26,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         configureMenus()
         Task { await Recognizer.prepare(language: state.language) }
-        state.setShortcut(!UserDefaults.standard.bool(forKey: "shortcutOff"))
+        let defaults = UserDefaults.standard
+        // Honor an earlier choice to disable global shortcuts on upgrade.
+        let wasDisabled = defaults.bool(forKey: "shortcutOff")
+        for shortcut in state.shortcuts {
+            let disabled = defaults.object(forKey: shortcut.key.preference) as? Bool ?? wasDisabled
+            state.setShortcut(shortcut, enabled: !disabled)
+        }
         state.refreshAccess()
         state.changed = { [weak self] in self?.updateStatus() }
         state.openWindow = { [weak self] in self?.showWindow() }
