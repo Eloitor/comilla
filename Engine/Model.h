@@ -17,11 +17,12 @@ struct Keys {
 class Model {
 public:
     explicit Model(const string& path);
-    array encode(const std::vector<uint8_t>& pixels);
+    array encode(const std::vector<uint8_t>& pixels, bool draft);
     array step(const std::vector<int>& tokens, const std::vector<int>& parents, int position);
     std::vector<string> vocabulary;
 
 private:
+    bool isDraft = false;
     std::unordered_map<string, array> weights;
     std::vector<Keys> video;
     std::unordered_map<string, Keys> history;

@@ -33,7 +33,10 @@ final class Recognizer {
         updates.continuation.finish()
     }
 
-    func run(onDraft: (String) -> Void = { _ in }, onText: (String) async -> Void) async throws {
+    /// Return false from onText to keep a partial result open to corrections.
+    /// A final result ends the utterance, even when it stays in the app.
+    func run(onDraft: (String) -> Void = { _ in },
+             onText: (_ text: String, _ final: Bool) async -> Bool) async throws {
         var session: Session?
         defer { session?.close() }
         var words = LiveWords()
@@ -50,19 +53,26 @@ final class Recognizer {
                 let line = try await session.read(window)
                 try Task.checkCancellation()
                 if !window.final && recording.hasFinal { continue }
+                var candidate = words
                 let chunk: String
                 if let phrases {
                     guard let i = Int(line), phrases.lines.indices.contains(i) else { continue }
                     chunk = phrases.lines[i]
                 } else {
                     let text = language.format(line, capitalize: capitalize)
-                    chunk = words.update(text, final: window.final)
-                    onDraft(words.draft)
+                    chunk = candidate.update(text, final: window.final)
                 }
                 if !chunk.isEmpty {
-                    await onText(chunk)
+                    let accepted = await onText(chunk, window.final)
+                    try Task.checkCancellation()
+                    if !accepted && !window.final {
+                        onDraft(candidate.draft.isEmpty ? chunk : chunk + " " + candidate.draft)
+                        continue
+                    }
                     receivedText = true
                 }
+                words = candidate
+                onDraft(words.draft)
                 if window.final && receivedText { capitalize = false }
             }
         }
@@ -163,7 +173,10 @@ private nonisolated struct Session: Sendable {
         defer { timeout.cancel() }
         return try await withTaskCancellationHandler {
             try Task.checkCancellation()
-            var count = UInt32(window.frames.count).littleEndian
+            // The helper uses the high bit for drafts. Pauses and stop always
+            // get the complete decoder, even after a draft of the same length.
+            let draftFlag: UInt32 = window.final ? 0 : 1 << 31
+            var count = (UInt32(window.frames.count) | draftFlag).littleEndian
             try writer.write(contentsOf: withUnsafeBytes(of: &count) { Data($0) })
             try writer.write(contentsOf: window.pixels)
             var line = Data()

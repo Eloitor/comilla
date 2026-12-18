@@ -446,7 +446,7 @@ struct Indicator: View {
         switch state.phase {
         case .waiting: return "Click a field, then start"
         case .inserted: return state.destination ?? state.language.title
-        case .recording where !state.pending.isEmpty && !state.previewOnly: return "Stop, then insert"
+        case .recording where state.destination == nil && !state.previewOnly: return "Stop, then insert"
         case .recording where !state.draft.isEmpty: return state.draft
         case .recording where state.preview == nil: return "Keep one face in view"
         case .review: return state.hasAccess ? "Click a field, then insert" : "Enable direct typing"

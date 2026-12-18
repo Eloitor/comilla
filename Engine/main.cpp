@@ -6,8 +6,8 @@
 namespace lip {
 using Phrases = std::vector<std::vector<int>>;
 
-static string decode(Model& model, const std::vector<uint8_t>& pixels, const Phrases& phrases) {
-    auto ctc = model.encode(pixels);
+static string decode(Model& model, const std::vector<uint8_t>& pixels, const Phrases& phrases, bool draft) {
+    auto ctc = model.encode(pixels, draft);
     mlx::core::eval(ctc);
     int size = model.vocabulary.size(), eos = size - 1;
     int width = size < 100 ? 12 : 6;
@@ -72,7 +72,7 @@ static string decode(Model& model, const std::vector<uint8_t>& pixels, const Phr
 } // namespace lip
 
 // Read one or more sequences of 88x88 grayscale mouth crops from a private pipe.
-// A little-endian frame count precedes each sequence. Never write pixels to disk.
+// The high bit of the little-endian frame count marks a draft.
 int main(int argc, char** argv) {
     if (argc != 2 && !(argc == 3 && std::string(argv[2]) == "--phrases")) return 2;
     try {
@@ -94,10 +94,13 @@ int main(int argc, char** argv) {
         }
         uint32_t frames;
         while (std::cin.read(reinterpret_cast<char*>(&frames), sizeof(frames))) {
+            constexpr uint32_t draftFlag = 1u << 31;
+            bool draft = (frames & draftFlag) != 0;
+            frames &= ~draftFlag;
             if (frames == 0 || frames > 400) return 2;
             std::vector<uint8_t> pixels(frames * 88 * 88);
             if (!std::cin.read(reinterpret_cast<char*>(pixels.data()), pixels.size())) return 2;
-            std::cout << lip::decode(model, pixels, phrases) << std::endl;
+            std::cout << lip::decode(model, pixels, phrases, draft) << std::endl;
         }
         return std::cin.gcount() == 0 ? 0 : 2;
     } catch (const std::exception& e) {

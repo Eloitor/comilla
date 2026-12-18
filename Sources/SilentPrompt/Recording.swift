@@ -80,7 +80,7 @@ nonisolated struct Recording {
         } else if !matchingPhrases, frames.count >= 230 {
             // Split continuous speech near closed lips, after the last partial
             // read. Reserve at least one second for the next window.
-            let cut = (170...205).min { frames[$0].openness < frames[$1].openness } ?? 170
+            let cut = (190...205).min { frames[$0].openness < frames[$1].openness } ?? 190
             ready.append(Window(frames: Array(frames.prefix(cut)), final: true))
             frames.removeFirst(cut)
             lastMotion -= cut
@@ -106,8 +106,10 @@ nonisolated struct Recording {
 
     var hasUpdate: Bool {
         if hasFinal { return true }
-        return !matchingPhrases && (20...170).contains(frames.count)
-            && frames.count - lastRead >= 10 && lastMotion > lastRead + 3
+        // Keep the 400 ms cadence even if one read runs late. Require fresh
+        // motion before spending another pass on nearly identical frames.
+        return !matchingPhrases && (20...190).contains(frames.count)
+            && frames.count / 10 > lastRead / 10 && lastMotion > lastRead + 3
     }
 
     mutating func next() -> Window? {

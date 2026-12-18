@@ -92,7 +92,8 @@ static array logProb(const array& scores) {
     return x - logsumexp(x, -1, true);
 }
 
-array Model::encode(const std::vector<uint8_t>& pixels) {
+array Model::encode(const std::vector<uint8_t>& pixels, bool draft) {
+    isDraft = draft;
     history.clear();
     video.clear();
     int frames = pixels.size() / (88 * 88);
@@ -123,6 +124,12 @@ array Model::encode(const std::vector<uint8_t>& pixels) {
 
 array Model::attend(const array& x, const Keys& keys, const string& name) const {
     auto q = heads(linear(x, name + ".linear_q"));
+    // The Spanish language model attends once per character in 16 layers.
+    // Fusion saves time but changes rounding, so use it only for drafts.
+    if (isDraft && name.starts_with("lm.")) {
+        auto output = fast::scaled_dot_product_attention(q, keys.k, keys.v, 0.125f);
+        return linear(mergeHeads(output), name + ".linear_out");
+    }
     auto probs = softmax(matmul(q, swapaxes(keys.k, -1, -2)) * 0.125f, -1, true);
     return linear(mergeHeads(matmul(probs, keys.v)), name + ".linear_out");
 }

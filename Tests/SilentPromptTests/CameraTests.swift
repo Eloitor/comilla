@@ -139,14 +139,25 @@ private nonisolated let checkModels = ProcessInfo.processInfo.environment["SILEN
 struct RecognitionTests {
     private let contents = build.appending(path: "Silent Prompt.app/Contents")
 
-    @MainActor private func transcribe(_ language: Language, phrases: Phrases? = nil, live: Bool = false) async throws -> String {
+    @MainActor private func transcribe(_ language: Language, phrases: Phrases? = nil,
+                                       live: Bool = false, loseFocus: Bool = false) async throws -> String {
         let clip = build.appending(path: "fixtures/\(language.rawValue).mp4")
         let audio = try await AVURLAsset(url: clip).loadTracks(withMediaType: .audio)
         #expect(audio.isEmpty)
         let tracker = MouthTracker()
         let recognizer = Recognizer(language: language, phrases: phrases, contents: contents)
         var chunks = [String]()
-        let reader = Task { try await recognizer.run(onText: { chunks.append($0) }) }
+        var partials = 0
+        let reader = Task {
+            try await recognizer.run { chunk, final in
+                if !final {
+                    partials += 1
+                    if loseFocus && !chunks.isEmpty { return false }
+                }
+                chunks.append(chunk)
+                return true
+            }
+        }
         defer { reader.cancel() }
         let frames = try await decode(clip)
         let start = ContinuousClock.now
@@ -154,9 +165,11 @@ struct RecognitionTests {
             if live { try await Task.sleep(until: start.advanced(by: .seconds(time)), clock: .continuous) }
             if let frame = tracker.frame(buffer, time: time) { recognizer.append(frame) }
         }
-        if live { #expect(chunks.count >= 2) }
+        if live { #expect(partials >= 2) }
+        if loseFocus { #expect(chunks.count == 1) }
         recognizer.finish()
         try await reader.value
+        if loseFocus { #expect(chunks.count == 2) }
         print("\(language.title) clip → \(chunks.joined(separator: " / "))")
         return chunks.joined(separator: " ")
     }
@@ -171,6 +184,41 @@ struct RecognitionTests {
         let text = try await transcribe(.spanish, live: true).lowercased()
         #expect(text.contains("español"))
         #expect(text.contains("honduras"))
+    }
+
+    @Test func aChangeOfFocusKeepsOnlyTheFinalUnwrittenWords() async throws {
+        let text = try await transcribe(.english, live: true, loseFocus: true)
+        #expect(text == "So this is part of the paradise papers that came out this weekend")
+    }
+
+    @MainActor @Test func aPauseSendsOneSavedPhraseAndStopSendsTheNext() async throws {
+        let phrase = "So this is part of the Paradise Papers that came out this weekend."
+        let list = Phrases(.english, text: phrase + "\nCall me later.", enabled: true)
+        let recognizer = Recognizer(language: .english, phrases: list, contents: contents)
+        let tracker = MouthTracker()
+        let clip = try await decode(build.appending(path: "fixtures/en.mp4"))
+        let frames = clip.compactMap { tracker.frame($0.buffer, time: $0.time) }
+        let last = try #require(frames.last)
+        var chunks = [String]()
+        let reader = Task {
+            try await recognizer.run { chunk, final in
+                #expect(final)
+                chunks.append(chunk)
+                return true
+            }
+        }
+        defer { reader.cancel() }
+        for frame in frames { recognizer.append(frame) }
+        for i in 1...40 {
+            recognizer.append(MouthFrame(time: last.time + Double(i) / 25,
+                                         pixels: last.pixels, openness: last.openness))
+        }
+        for _ in 0..<100 where chunks.isEmpty { try await Task.sleep(for: .milliseconds(50)) }
+        #expect(chunks == [phrase])
+        for frame in frames { recognizer.append(frame) }
+        recognizer.finish()
+        try await reader.value
+        #expect(chunks == [phrase, phrase])
     }
 
     @Test func savedPhrasesKeepCapitalizationAndPunctuation() async throws {

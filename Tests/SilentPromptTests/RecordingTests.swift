@@ -68,7 +68,10 @@ struct RecordingTests {
         await #expect(throws: Recognizer.Failure.noMotion) {
             let recognizer = Recognizer(language: .english)
             recognizer.finish()
-            try await recognizer.run(onText: { _ in Issue.record("Output from silence") })
+            try await recognizer.run { _, _ in
+                Issue.record("Output from silence")
+                return false
+            }
         }
     }
 
@@ -82,7 +85,9 @@ struct RecordingTests {
         #expect(recording.next() == nil)
         for i in 20..<64 { recording.append(sample(i)) }
         #expect(recording.next()?.frames.count == 64)
-        for i in 64..<75 { recording.append(sample(i)) }
+        for i in 64..<70 { recording.append(sample(i)) }
+        #expect(recording.next()?.frames.count == 70)
+        for i in 70..<75 { recording.append(sample(i)) }
         for i in 100..<170 { recording.append(sample(i)) }
         for i in 200..<250 { recording.append(sample(i)) }
         let oneWindow = recording.next()

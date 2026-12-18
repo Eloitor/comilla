@@ -70,9 +70,8 @@ final class Dictation {
         case .recording:
             if preview == nil { "Face the camera" }
             else if previewOnly { "Preview" }
-            else if !pending.isEmpty { "Typing paused" }
             else if let destination { "Typing in \(destination)" }
-            else { "Reading lips" }
+            else { "Typing paused" }
         case .reading: "Finishing…"
         case .inserted: "Typed \(wordCount)"
         case .review: "Ready to insert"
@@ -183,15 +182,20 @@ final class Dictation {
         }
     }
 
-    private func write(_ chunk: String) async {
+    private func write(_ chunk: String, final: Bool) async -> Bool {
+        var inserted = false
+        if let target, AXIsProcessTrusted() { inserted = await target.insert(chunk) }
+        guard !Task.isCancelled else { return false }
+        if !inserted {
+            // Never follow a change of focus. Refine unwritten words until the
+            // pause, then keep just that suffix for an explicit retry.
+            target = nil
+            destination = nil
+            guard final else { return false }
+            pending += (pending.isEmpty ? "" : " ") + chunk
+        }
         transcript += (transcript.isEmpty ? "" : " ") + chunk
-        if AXIsProcessTrusted(), await target?.insert(chunk) == true { return }
-        guard !Task.isCancelled else { return }
-        // Never follow a change of focus. Keep only the unwritten suffix for
-        // an explicit retry in the field the user selects.
-        target = nil
-        destination = nil
-        pending += (pending.isEmpty ? "" : " ") + chunk
+        return true
     }
 
     func insertPending() {
