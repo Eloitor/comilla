@@ -18,7 +18,8 @@ final class Shortcut {
     enum Key {
         case control, command
 
-        var label: String { self == .control ? "Ctrl P" : "⌘P" }
+        var modifier: String { self == .control ? "Ctrl" : "⌘" }
+        var label: String { modifier + (self == .control ? " P" : "P") }
         var preference: String { self == .control ? "controlShortcutOff" : "shortcutOff" }
     }
 

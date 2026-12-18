@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 
 struct Dashboard: View {
@@ -11,21 +12,25 @@ struct Dashboard: View {
     var body: some View {
         VStack(spacing: 0) {
             header
-            Viewfinder(state: state)
-                .frame(height: 208)
-                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-            controls
-                .padding(.horizontal, 6)
-                .padding(.vertical, 11)
-                .disabled(state.phase.active)
-            actions
-            Label("On this Mac only   ·   No microphone", systemImage: "lock.fill")
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(.secondary)
-                .frame(height: 34)
+            if let step = state.setup {
+                SetupGuide(state: state, step: step)
+            } else {
+                Viewfinder(state: state)
+                    .frame(height: 208)
+                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                controls
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 11)
+                    .disabled(state.phase.active)
+                actions
+                Label("On this Mac only   ·   No microphone", systemImage: "lock.fill")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .frame(height: 34)
+            }
         }
         .padding(.horizontal, 16).padding(.bottom, 7)
-        .frame(width: 402)
+        .frame(width: 402, height: 493)
         .background(scheme == .dark ? Color(white: 0.145) : Color(red: 0.982, green: 0.978, blue: 0.97))
         .tint(.coral)
         .sheet(isPresented: $state.editingPhrases) { PhraseEditor(state: state) }
@@ -34,28 +39,51 @@ struct Dashboard: View {
     private var header: some View {
         Text("Comilla")
             .font(.system(size: 14, weight: .semibold))
-            .frame(maxWidth: .infinity, minHeight: 38)
-            .overlay(alignment: .trailing) {
-                Menu {
-                    ForEach(state.shortcuts, id: \.key) { shortcut in
-                        Toggle("Use \(shortcut.key.label) for dictation", isOn: binding(for: shortcut))
-                            .disabled(state.phase.active)
+            .frame(maxWidth: .infinity).frame(height: 38)
+            .overlay(alignment: .leading) {
+                if let step = state.setup, step != .camera {
+                    Button {
+                        state.setup = step == .repair || step == .practice ? .typing : .camera
+                    } label: {
+                        Image(systemName: "chevron.left").frame(width: 30, height: 30).contentShape(Rectangle())
                     }
-                    Button("Preview camera") { state.previewCamera() }
-                        .disabled(state.phase.active || state.cameraBlocked)
-                    Divider()
-                    Button("Camera settings…") { state.openSettings("Camera") }
-                    Button("Accessibility settings…") { state.openSettings("Accessibility") }
-                    Divider()
-                    Button("Quit Comilla") { NSApp.terminate(nil) }.keyboardShortcut("q")
-                } label: {
-                    Image(systemName: "ellipsis").font(.system(size: 14, weight: .bold))
-                        .frame(width: 28, height: 28).contentShape(Rectangle())
+                    .buttonStyle(.plain).padding(.leading, 50).accessibilityLabel("Back")
                 }
-                .tint(.secondary).menuStyle(.borderlessButton).menuIndicator(.hidden)
-                .fixedSize().accessibilityLabel("Options")
+            }
+            .overlay(alignment: .trailing) {
+                if let step = state.setup {
+                    Button(step == .practice ? "Done" : "Skip") { state.finishSetup() }
+                        .buttonStyle(.plain).keyboardShortcut(.cancelAction)
+                        .padding(.horizontal, 6).frame(minHeight: 30)
+                } else {
+                    options
+                }
             }
             .padding(.bottom, 6)
+    }
+
+    private var options: some View {
+        Menu {
+            Button("Setup…") { state.showSetup(.camera) }.disabled(state.phase.active)
+            Button("Preview camera") { state.previewCamera() }
+                .disabled(state.phase.active || state.cameraBlocked)
+            Divider()
+            ForEach(state.shortcuts, id: \.key) { shortcut in
+                Toggle("Use \(shortcut.key.label) for dictation", isOn: binding(for: shortcut))
+                    .disabled(state.phase.active)
+            }
+            Divider()
+            Button("Camera settings…") { state.openSettings(.camera) }
+            Button("Accessibility settings…") { state.openSettings(.accessibility) }
+            Divider()
+            Button("About Comilla") { NSApp.orderFrontStandardAboutPanel(nil) }
+            Button("Quit Comilla") { NSApp.terminate(nil) }.keyboardShortcut("q")
+        } label: {
+            Image(systemName: "ellipsis").font(.system(size: 14, weight: .bold))
+                .frame(width: 28, height: 28).contentShape(Rectangle())
+        }
+        .tint(.secondary).menuStyle(.borderlessButton).menuIndicator(.hidden)
+        .fixedSize().accessibilityLabel("Options")
     }
 
     private var controls: some View {
@@ -63,11 +91,7 @@ struct Dashboard: View {
             HStack {
                 setting("globe", "Language")
                 Spacer()
-                Picker("Language", selection: $state.language) {
-                    ForEach(Language.allCases, id: \.self) { Text($0.title).tag($0) }
-                }
-                .labelsHidden().pickerStyle(.segmented).controlSize(.large).fixedSize()
-                .tint(.primary)
+                LanguagePicker(selection: $state.language)
             }
             .frame(height: 44)
             Divider().padding(.leading, 30)
@@ -155,16 +179,28 @@ struct Dashboard: View {
             if !state.pending.isEmpty && state.hasAccess {
                 return ("Insert in a field…", "text.cursor", state.insertPending)
             }
-            if state.cameraBlocked && state.pending.isEmpty {
-                return ("Open Camera Settings", "arrow.up.right", { state.openSettings("Camera") })
+            if state.cameraAccess != .authorized && state.pending.isEmpty {
+                return ("Set up camera", "video", { state.showSetup(.camera) })
             }
-            if !state.hasAccess { return ("Enable direct typing", "arrow.up.right", state.requestInsertion) }
+            if !state.hasAccess { return ("Enable direct typing", "text.cursor", { state.showSetup(.typing) }) }
             return ("Start dictation", nil, state.startFromWindow)
         }
     }
 }
 
-private struct ActionStyle: ButtonStyle {
+struct LanguagePicker: View {
+    @Binding var selection: Language
+
+    var body: some View {
+        Picker("Dictation language", selection: $selection) {
+            ForEach(Language.allCases, id: \.self) { Text($0.title).tag($0) }
+        }
+        .labelsHidden().pickerStyle(.segmented).controlSize(.large).fixedSize()
+        .tint(.primary)
+    }
+}
+
+struct ActionStyle: ButtonStyle {
     let recording: Bool
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -180,6 +216,32 @@ private struct ActionStyle: ButtonStyle {
     }
 }
 
+struct ComillaBackdrop: View {
+    let light: Bool
+
+    var body: some View {
+        RadialGradient(colors: [.lemon.opacity(0.12), .clear], center: .init(x: 0.5, y: 0.4),
+                       startRadius: 3, endRadius: 154)
+            .overlay {
+                Canvas { context, size in
+                    for column in -24...24 {
+                        for row in -6...6 {
+                            let radius = hypot(Double(column) / 23, Double(row) / 6)
+                            guard radius < 1 else { continue }
+                            let alpha = (1 - radius) * (abs(column) < 6 ? 0.08 : 0.36)
+                            let x = size.width / 2 + CGFloat(column * 8)
+                            let y = size.height * 0.4 + CGFloat(row * 8)
+                            let dot = CGRect(x: x, y: y, width: 1.5, height: 1.5)
+                            context.fill(Path(ellipseIn: dot), with: .color((light ? Color.vermilion : .lemon).opacity(alpha)))
+                        }
+                    }
+                }
+                .accessibilityHidden(true)
+            }
+            .background(light ? Color.lemon : .graphite)
+    }
+}
+
 private struct Viewfinder: View {
     let state: Dictation
     @Environment(\.colorScheme) private var scheme
@@ -190,9 +252,9 @@ private struct Viewfinder: View {
 
     var body: some View {
         ZStack {
-            light ? Color.lemon : .graphite
+            Color.graphite
             if !hasResult {
-                backdrop
+                ComillaBackdrop(light: light)
                 VStack(spacing: 0) {
                     Spacer().frame(height: 37)
                     if let frame = state.preview {
@@ -228,32 +290,13 @@ private struct Viewfinder: View {
         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: hasResult)
     }
 
-    private var backdrop: some View {
-        RadialGradient(colors: [.lemon.opacity(0.12), .clear], center: .init(x: 0.5, y: 0.36),
-                       startRadius: 3, endRadius: 154)
-            .overlay {
-                Canvas { context, size in
-                    for column in -24...24 {
-                        for row in -6...6 {
-                            let radius = hypot(Double(column) / 23, Double(row) / 6)
-                            guard radius < 1 else { continue }
-                            let alpha = (1 - radius) * (abs(column) < 6 ? 0.08 : 0.36)
-                            let x = size.width / 2 + CGFloat(column * 8)
-                            let y = 79 + CGFloat(row * 8)
-                            let dot = CGRect(x: x, y: y, width: 1.5, height: 1.5)
-                            context.fill(Path(ellipseIn: dot), with: .color((light ? Color.vermilion : .lemon).opacity(alpha)))
-                        }
-                    }
-                }
-                .accessibilityHidden(true)
-            }
-    }
-
     private var topLine: some View {
         HStack(spacing: 6) {
             if state.phase == .recording {
                 Circle().fill(Color.coral).frame(width: 7, height: 7)
                 Text(state.status).lineLimit(1)
+            } else if state.phase == .starting {
+                Label("Starting…", systemImage: "video")
             } else if hasResult {
                 Image(systemName: state.pending.isEmpty ? "checkmark.circle.fill" : "text.cursor")
                     .foregroundStyle(Color.coral)
@@ -301,7 +344,7 @@ private struct Viewfinder: View {
     }
 
     private var hint: String {
-        if state.cameraBlocked { return "Allow camera access to read your lips." }
+        if state.cameraAccess != .authorized { return "Allow camera access to read your lips." }
         switch state.phase {
         case .starting: return "Wait for the camera preview."
         case .reading: return "The camera is off."
@@ -312,8 +355,7 @@ private struct Viewfinder: View {
         }
         if !state.hasAccess { return "Allow Accessibility to type in other apps." }
         if state.phrases.enabled { return "Pause between each of your saved phrases." }
-        let keys = state.shortcuts.filter(\.isRegistered).map(\.key.label)
-        if !keys.isEmpty { return "Click a field and press \(keys.joined(separator: " or "))." }
+        if !state.activeKeys.isEmpty { return "Click a field and press \(state.shortcutHint)." }
         return "Start dictation, then click a text field."
     }
 }
@@ -423,7 +465,7 @@ struct Indicator: View {
                     Button(state.hasAccess ? "Insert" : "Enable") { state.insertPending() }
                         .foregroundStyle(Color.coral)
                 } else if state.cameraBlocked {
-                    Button("Settings") { state.openSettings("Camera") }.foregroundStyle(Color.coral)
+                    Button("Settings") { state.showSetup(.camera) }.foregroundStyle(Color.coral)
                 } else {
                     Button("Open") { state.openWindow() }.foregroundStyle(Color.coral)
                 }

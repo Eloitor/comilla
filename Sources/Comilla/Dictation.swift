@@ -2,6 +2,15 @@ import AppKit
 import AVFoundation
 import Observation
 
+enum SetupStep {
+    case camera, typing, repair, practice
+
+    static func first(camera: AVAuthorizationStatus, typing: Bool) -> Self? {
+        guard camera == .authorized else { return .camera }
+        return typing ? nil : .typing
+    }
+}
+
 @Observable
 final class Dictation {
     enum Phase: Equatable {
@@ -36,8 +45,12 @@ final class Dictation {
     private(set) var preview: CGImage?
     private(set) var seconds = 0
     private(set) var hasAccess = AXIsProcessTrusted()
-    private(set) var cameraBlocked = false
+    private(set) var cameraAccess = AVCaptureDevice.authorizationStatus(for: .video)
+    var cameraBlocked: Bool { cameraAccess == .restricted || cameraAccess == .denied }
+    var setup: SetupStep?
     let shortcuts = [Shortcut(.control), Shortcut(.command)]
+    var activeKeys: [Shortcut.Key] { shortcuts.filter(\.isRegistered).map(\.key) }
+    var shortcutHint: String { activeKeys.map(\.label).joined(separator: " or ") }
     private(set) var transcript = ""
     private(set) var draft = ""
     private(set) var pending = ""
@@ -78,10 +91,48 @@ final class Dictation {
         }
     }
 
+    func prepareSetup(defaults: UserDefaults = .standard) {
+        refreshAccess()
+        if !defaults.bool(forKey: "completedSetup") {
+            setup = SetupStep.first(camera: cameraAccess, typing: hasAccess)
+        }
+    }
+
+    func showSetup(_ step: SetupStep) {
+        guard !phase.active else { return }
+        refreshAccess()
+        setup = step
+        openWindow()
+    }
+
+    func finishSetup(defaults: UserDefaults = .standard) {
+        setup = nil
+        defaults.set(true, forKey: "completedSetup")
+    }
+
     func refreshAccess() {
-        hasAccess = AXIsProcessTrusted()
-        let access = AVCaptureDevice.authorizationStatus(for: .video)
-        cameraBlocked = access == .denied || access == .restricted
+        updateAccess(camera: AVCaptureDevice.authorizationStatus(for: .video), typing: AXIsProcessTrusted())
+    }
+
+    func updateAccess(camera: AVAuthorizationStatus, typing: Bool) {
+        let gainedTyping = !hasAccess && typing
+        let gainedCamera = cameraAccess != .authorized && camera == .authorized
+        hasAccess = typing
+        cameraAccess = camera
+        let next = SetupStep.first(camera: camera, typing: typing) ?? .practice
+        if setup == .practice || (setup == .camera && gainedCamera) {
+            setup = next
+        } else if (setup == .typing || setup == .repair) && gainedTyping {
+            setup = pending.isEmpty ? next : nil
+        }
+        if gainedTyping && !pending.isEmpty { changed() }
+    }
+
+    @discardableResult
+    func requestCamera() async -> Bool {
+        let allowed = await AVCaptureDevice.requestAccess(for: .video)
+        refreshAccess()
+        return allowed
     }
 
     func setShortcut(_ shortcut: Shortcut, enabled: Bool) {
@@ -105,6 +156,7 @@ final class Dictation {
 
     func startFromWindow() {
         guard !phase.active else { return }
+        setup = nil
         phase = .waiting
         chooseField()
     }
@@ -121,6 +173,7 @@ final class Dictation {
     }
 
     private func start(previewOnly: Bool = false) {
+        setup = nil
         refreshAccess()
         let app = previewOnly ? nil : externalApp
         work?.cancel()
@@ -139,9 +192,8 @@ final class Dictation {
                 if field != nil { destination = app.localizedName ?? "text field" }
                 target = field
             }
-            let allowed = await AVCaptureDevice.requestAccess(for: .video)
+            let allowed = await requestCamera()
             guard !Task.isCancelled else { return }
-            refreshAccess()
             guard allowed else {
                 cancel(with: .problem("Allow camera access"))
                 return
@@ -193,7 +245,7 @@ final class Dictation {
     func insertPending() {
         guard !phase.active, !pending.isEmpty else { return }
         refreshAccess()
-        guard hasAccess else { requestInsertion(); return }
+        guard hasAccess else { showSetup(.typing); return }
         guard let app = externalApp else { chooseField(); return }
         work?.cancel()
         phase = .reading
@@ -291,28 +343,28 @@ final class Dictation {
         phase = .idle
     }
 
-    func requestInsertion() {
-        let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
-        _ = AXIsProcessTrustedWithOptions(options)
-        openSettings("Accessibility")
+    enum PrivacyPane: String {
+        case camera = "Camera"
+        case accessibility = "Accessibility"
+    }
+
+    func openSettings(_ pane: PrivacyPane) {
+        refreshAccess()
+        if pane == .accessibility && !hasAccess {
+            let options = ["AXTrustedCheckOptionPrompt": true] as CFDictionary
+            _ = AXIsProcessTrustedWithOptions(options)
+        }
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_\(pane.rawValue)") {
+            NSWorkspace.shared.open(url)
+        }
         // Settings stays in front when the user grants access.
         accessCheck?.cancel()
         accessCheck = Task {
             for _ in 0..<90 {
                 do { try await Task.sleep(for: .seconds(1)) } catch { return }
-                if AXIsProcessTrusted() {
-                    hasAccess = true
-                    // The floating bar may have closed while Settings was open.
-                    if phase == .review { changed() }
-                    return
-                }
+                refreshAccess()
+                if pane == .accessibility ? hasAccess : cameraAccess == .authorized { return }
             }
-        }
-    }
-
-    func openSettings(_ pane: String) {
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_\(pane)") {
-            NSWorkspace.shared.open(url)
         }
     }
 }

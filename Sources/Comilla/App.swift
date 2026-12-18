@@ -33,7 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             let disabled = defaults.object(forKey: shortcut.key.preference) as? Bool ?? wasDisabled
             state.setShortcut(shortcut, enabled: !disabled)
         }
-        state.refreshAccess()
+        state.prepareSetup()
         state.changed = { [weak self] in self?.updateStatus() }
         state.openWindow = { [weak self] in self?.showWindow() }
         state.chooseField = { [weak self] in
@@ -78,7 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func applicationDidResignActive(_ notification: Notification) {
-        if state.phase.active || state.phase == .waiting { updateStatus() }
+        if state.phase.active || state.phase == .waiting || !state.pending.isEmpty { updateStatus() }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
@@ -111,7 +111,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             ? NSImage(systemSymbolName: "stop.circle.fill", accessibilityDescription: "Stop dictation")
             : ComillaMark.menuIcon
         item.button?.toolTip = "Comilla · \(state.status)"
-        guard state.phase != .idle, !(NSApp.isActive && window.isVisible) else {
+        guard state.setup == nil, state.phase != .idle, !(NSApp.isActive && window.isVisible) else {
             hud.orderOut(nil)
             return
         }
@@ -136,6 +136,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // The accessory app needs the standard Edit menu to handle keyboard shortcuts.
         let menu = NSMenu()
         let appMenu = NSMenu()
+        appMenu.addItem(withTitle: "About Comilla", action: #selector(NSApp.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Quit Comilla", action: #selector(NSApp.terminate(_:)), keyEquivalent: "q")
         menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = appMenu
         let edit = NSMenu(title: "Edit")
