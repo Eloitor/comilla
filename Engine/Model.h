@@ -9,7 +9,7 @@ namespace lip {
 using mlx::core::array;
 using std::string;
 
-void pack(const string& input, const string& output);
+void pack(const string& input, const string& output, const string& reference = "");
 
 struct Keys {
     array k, v;

@@ -13,6 +13,12 @@ Comilla’s [MIT License](../LICENSE) covers its original code. The source archi
 
 Before sharing a built app or using a model commercially, check the rights for the weights, training data and converted files. A license for code alone does not grant those rights.
 
+## Can we include the English model in the DMG?
+
+We have not verified permission to distribute the weights in a public installer. The [exact checkpoint](https://huggingface.co/nguyenvulebinh/auto_avsr_visual_trlrwlrs2lrs3vox2avsp_base/blob/de73c3a0b4b275103a27f6a5a6b1d12a2a851867/README.md) lists no license. [Auto-AVSR](https://github.com/mpc001/auto_avsr#license) licenses its code under Apache 2.0 and says the training data can affect model terms. [Hugging Face’s terms](https://huggingface.co/terms-of-service) describe sharing through its service. We found no clear grant for a separate DMG.
+
+Keep both the original and the converted weights out of the public app, installer and source releases. Before bundling either file, obtain written terms from the rights holders that cover the file, the conversion and the planned distribution. A separate download does not establish commercial rights.
+
 ## English release
 
 The Mac release recognizes English only. The disk image includes a native MLX helper and [a file list with checksums](../Resources/English.json). It contains no weights. On first launch, **Download English · 1 GB** gets the model from Hugging Face and the token table from GitHub. The app checks each SHA-256 digest before conversion. It puts the complete model under `~/Library/Application Support/Comilla/Models/english-v1`. The camera stays off during the download.
@@ -20,6 +26,21 @@ The Mac release recognizes English only. The disk image includes a native MLX he
 If the host is unavailable, you can retry in the app. A failed integrity check discards the download. To download again after a damaged installation, quit Comilla and move the `english-v1` folder to the Trash. Reopen the app.
 
 A source install with `Scripts/install.sh` prepares the same English model at build time. It checks files from the build folder and the installed copy before reuse. [Scripts/models.py](../Scripts/models.py) controls the source installation. [Engine/Pack.cpp](../Engine/Pack.cpp) prepares weights for both installation methods.
+
+## Custom English model
+
+Version 0.4.0 adds a local model choice for people who have compatible weights. Install the standard English model first. Comilla uses its vocabulary and checks the custom model against its network.
+
+1. Stop dictation. Click the smiling quotes. Choose **Settings… → Advanced**.
+2. Click **Choose custom model…**. Select one trusted `.safetensors` file. Check its license and source first.
+3. Wait for the check to finish. Comilla selects the new file after a successful import. Click **Done**. Try **Preview camera** before you type into another app.
+4. To switch back, choose **Default · Auto-AVSR Base**. To import a different file, choose **Replace custom model…**. A failed import keeps your previous selection.
+
+<p align="center"><img src="images/advanced.png" width="300" alt="Settings with Advanced open and the button to choose an English model."></p>
+
+Use the English Auto-AVSR Base visual network and the same 5,049 tokens in the same order. Comilla accepts the original SafeTensors layout or the packed Comilla FP16 layout. The file limit is 1 GiB. The native helper checks tensor names, shapes, types and finite values after conversion. These checks cannot establish the training language, token order, source or accuracy. A generic speech, audio or language model will not work.
+
+Comilla keeps one custom copy in `~/Library/Application Support/Comilla/Models/custom-en-v1`. It leaves the original file alone. Switching to the default keeps the custom copy for later. To remove the copy, select the default, quit Comilla and move only `custom-en-v1` to the Trash. Spanish beta uses its own files.
 
 ## Spanish beta
 

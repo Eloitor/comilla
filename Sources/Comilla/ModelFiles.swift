@@ -12,16 +12,29 @@ nonisolated struct ModelFiles {
         self.support = support
     }
 
+    static let customPreference = "useCustomEnglish"
     private var manifest: URL { contents.appending(path: "Resources/English.json") }
+    private var models: URL { support.appending(path: "Comilla/Models") }
+    private var custom: URL { models.appending(path: "custom-en-v1") }
     var downloadsEnglish: Bool { FileManager.default.fileExists(atPath: manifest.path) }
     var folder: URL {
-        downloadsEnglish ? support.appending(path: "Comilla/Models/english-v1")
+        downloadsEnglish ? models.appending(path: "english-v1")
                          : contents.appending(path: "Resources/Models")
     }
 
     var languages: [Language] {
         let found = Language.installed(in: folder)
         return downloadsEnglish ? found.filter { $0 == .english } : found
+    }
+
+    var customName: String? {
+        guard Language.installed(in: custom).contains(.english) else { return nil }
+        return try? String(contentsOf: custom.appending(path: "name.txt"), encoding: .utf8)
+    }
+
+    func model(for language: Language, defaults: UserDefaults = .standard) -> URL {
+        let selected = language == .english && defaults.bool(forKey: Self.customPreference) && customName != nil
+        return (selected ? custom : folder).appending(path: language.rawValue)
     }
 
     struct Asset: Decodable {
@@ -48,13 +61,14 @@ nonisolated struct ModelFiles {
     }
 
     enum Failure: LocalizedError {
-        case checksum, unavailable, conversion
+        case checksum, unavailable, conversion, incompatible
 
         var errorDescription: String? {
             switch self {
             case .checksum: "The download failed its integrity check. Comilla discarded the files."
             case .unavailable: "The model host is unavailable. Check your connection and try again."
             case .conversion: "Comilla could not prepare English. Check that you have 3 GB free and try again."
+            case .incompatible: "Choose an English Auto-AVSR Base file that uses the default vocabulary. Your model has not changed."
             }
         }
     }
@@ -69,15 +83,19 @@ nonisolated struct ModelFiles {
         }
     }
 
-    /// Download only after the user chooses the model. Publish the two files together.
+    enum Stage: String {
+        case downloading = "Downloading English…"
+        case checking = "Checking the download…"
+        case preparing = "Preparing English…"
+    }
+
     @concurrent
-    func installEnglish(progress: Progress) async throws {
+    func installEnglish(progress: Progress,
+                        stage: @MainActor @Sendable (Stage) -> Void = { _ in }) async throws {
         guard downloadsEnglish else { throw Failure.unavailable }
         let plan = try JSONDecoder().decode(Manifest.self, from: Data(contentsOf: manifest))
         let files = FileManager.default
-        let scratch = folder.deletingLastPathComponent().appending(path: UUID().uuidString)
-        let ready = scratch.appending(path: "ready")
-        try files.createDirectory(at: ready, withIntermediateDirectories: true)
+        let scratch = try stagingFolder()
         defer { try? files.removeItem(at: scratch) }
 
         let session = URLSession(configuration: .ephemeral)
@@ -89,24 +107,68 @@ nonisolated struct ModelFiles {
             let (temp, response) = try await session.download(from: asset.url, delegate: transfer)
             defer { try? files.removeItem(at: temp) }
             guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw Failure.unavailable }
+            if ext == "safetensors" { await stage(.checking) }
             try asset.verify(temp)
             try files.moveItem(at: temp, to: scratch.appending(path: "source.\(ext)"))
         }
+        await stage(.preparing)
+        try await prepare(scratch)
+        progress.completedUnitCount = progress.totalUnitCount
+    }
+
+    /// Work on a private copy. The user can move the original after the import.
+    @concurrent
+    func importEnglish(from source: URL) async throws {
+        let access = source.startAccessingSecurityScopedResource()
+        defer { if access { source.stopAccessingSecurityScopedResource() } }
+        guard source.isFileURL, source.pathExtension.lowercased() == "safetensors",
+              languages.contains(.english) else { throw Failure.incompatible }
+        let info = try source.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+        guard info.isRegularFile == true, info.isSymbolicLink == false,
+              let size = info.fileSize, (9...1_073_741_824).contains(size) else { throw Failure.incompatible }
+        let scratch = try stagingFolder()
+        defer { try? FileManager.default.removeItem(at: scratch) }
         try Task.checkCancellation()
+        try FileManager.default.copyItem(at: source, to: scratch.appending(path: "source.safetensors"))
+        try await prepare(scratch, customName: source.lastPathComponent)
+    }
+
+    private func stagingFolder() throws -> URL {
+        let scratch = models.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+        return scratch
+    }
+
+    /// Publish the complete model only after the native helper has checked it.
+    private func prepare(_ scratch: URL, customName: String? = nil) async throws {
+        try Task.checkCancellation()
+        let files = FileManager.default
+        let ready = scratch.appending(path: "ready")
+        try files.createDirectory(at: ready, withIntermediateDirectories: false)
+        var args = [customName == nil ? "--pack" : "--import",
+                    scratch.appending(path: "source").path, ready.appending(path: "en").path]
+        if let customName {
+            try customName.write(to: ready.appending(path: "name.txt"), atomically: true, encoding: .utf8)
+            args.append(folder.appending(path: "en").path)
+        }
         let helper = Process()
         helper.executableURL = contents.appending(path: "MacOS/lipread")
-        helper.arguments = ["--pack", scratch.appending(path: "source").path, ready.appending(path: "en").path]
+        helper.arguments = args
         try helper.run()
-        helper.waitUntilExit()
+        await withTaskCancellationHandler {
+            helper.waitUntilExit()
+        } onCancel: {
+            if helper.isRunning { helper.terminate() }
+        }
         try Task.checkCancellation()
         guard helper.terminationStatus == 0, Language.installed(in: ready) == [.english] else {
-            throw Failure.conversion
+            throw customName == nil ? Failure.conversion : Failure.incompatible
         }
-        if files.fileExists(atPath: folder.path) {
-            _ = try files.replaceItemAt(folder, withItemAt: ready)
+        let destination = customName == nil ? folder : custom
+        if files.fileExists(atPath: destination.path) {
+            _ = try files.replaceItemAt(destination, withItemAt: ready)
         } else {
-            try files.moveItem(at: ready, to: folder)
+            try files.moveItem(at: ready, to: destination)
         }
-        progress.completedUnitCount = progress.totalUnitCount
     }
 }

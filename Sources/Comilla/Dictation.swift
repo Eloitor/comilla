@@ -27,7 +27,18 @@ final class Dictation {
         }
     }
     private(set) var phrases: Phrases
-    var editingPhrases = false
+    enum Sheet: String, Identifiable {
+        case phrases, settings
+        var id: String { rawValue }
+    }
+    var sheet: Sheet?
+    var canConfigure: Bool { !languages.isEmpty && setup == nil && !phase.active && sheet == nil }
+
+    func show(_ sheet: Sheet) {
+        guard canConfigure else { return }
+        openWindow()
+        self.sheet = sheet
+    }
 
     init(languages: [Language] = ModelFiles().languages) {
         self.languages = languages
@@ -148,12 +159,34 @@ final class Dictation {
     }
 
     func toggle() {
-        guard !editingPhrases else { return }
+        guard sheet == nil else { return }
         switch phase {
         case .starting: cancel()
         case .recording: stop()
         case .reading: break
         default: start()
+        }
+    }
+
+    func primaryAction(fromMenuBar: Bool = false) -> (title: String, icon: String?, perform: () -> Void) {
+        switch phase {
+        case .starting: return ("Cancel", "xmark", { self.cancel() })
+        case .recording: return (previewOnly ? "Stop preview" : "Stop dictation", "stop.fill", stop)
+        case .reading: return ("Finishing…", nil, {})
+        default:
+            if !pending.isEmpty && hasAccess {
+                return ("Insert in a field…", "text.cursor", insertPending)
+            }
+            if cameraAccess != .authorized && pending.isEmpty {
+                return ("Set up camera", "video", { self.showSetup(.camera) })
+            }
+            if !hasAccess { return ("Enable direct typing", "text.cursor", { self.showSetup(.typing) }) }
+            return ("Start dictation", nil, {
+                // A menu click can leave another app's field in focus.
+                guard self.canConfigure, self.pending.isEmpty else { return }
+                if fromMenuBar, self.externalApp != nil { self.toggle() }
+                else { self.startFromWindow() }
+            })
         }
     }
 
@@ -165,7 +198,7 @@ final class Dictation {
     }
 
     func previewCamera() {
-        guard !phase.active else { return }
+        guard !phase.active, sheet == nil, pending.isEmpty else { return }
         start(previewOnly: true)
     }
 
@@ -186,7 +219,7 @@ final class Dictation {
         seconds = 0
         phase = .starting
         work = Task { [self] in
-            // A shortcut must never activate the dashboard or move the caret.
+            // Starting from the menu or a shortcut must leave the field in focus.
             // If direct typing is unavailable, keep the words for Insert.
             guard !Task.isCancelled else { return }
             if hasAccess, let app {

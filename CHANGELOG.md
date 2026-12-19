@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0 · Build 6 · Unreleased
+
+- Start or stop dictation from the menu bar. Insert pending words in the selected field. Open saved phrases, setup and settings from the same menu.
+- Install English in one click. Check progress as Comilla downloads, verifies and prepares the model.
+- Choose a compatible English SafeTensors file in **Settings… → Advanced**. Return to the default without a new download.
+- Keep the English weights separate from the public installer. See the [model terms](docs/models.md).
+
 ## [0.3.0](https://github.com/IgnacioNavarro/comilla/releases/tag/v0.3.0) · Build 5 · 2026-12-19
 
 - Renamed Silent Prompt to Comilla. Added the smiling quotation marks to the app and menu bar. Kept the bundle identifier so upgrades can reuse preferences.

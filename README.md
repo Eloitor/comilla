@@ -42,7 +42,9 @@ The Mac download recognizes English only. [Spanish is a separate source beta](do
 4. Press **Ctrl P** or **⌘P**. Wait for the lip preview. Face the camera in good light. Mouth a short sentence such as “See you tomorrow.”
 5. Keep the cursor in place. Pause between sentences. Press the shortcut again and wait for the last words. Comilla never presses Return.
 
-Open the smiling quotes in the menu bar for settings. Choose **… → Setup…** to repeat the guide. Choose **… → About Comilla** to check the version.
+Click the smiling quotes in the menu bar. In 0.3.0, choose **… → Setup…** in the window to repeat the guide.
+
+**0.4.0 preview.** Click a text field and choose **Start dictation** from the menu bar. Use the same menu to stop, open Comilla or edit saved phrases. **Settings… → Advanced** lets you [import a compatible English model](docs/models.md#custom-english-model). Standard setup still takes one click.
 
 | If this happens | Try this |
 | --- | --- |

@@ -1,13 +1,15 @@
 import AVFoundation
 import SwiftUI
 
+extension Dictation {
+    func binding(for shortcut: Shortcut) -> Binding<Bool> {
+        Binding(get: { shortcut.isRegistered }, set: { self.setShortcut(shortcut, enabled: $0) })
+    }
+}
+
 struct Dashboard: View {
     @Bindable var state: Dictation
     @Environment(\.colorScheme) private var scheme
-
-    private func binding(for shortcut: Shortcut) -> Binding<Bool> {
-        Binding(get: { shortcut.isRegistered }, set: { state.setShortcut(shortcut, enabled: $0) })
-    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -33,7 +35,12 @@ struct Dashboard: View {
         .frame(width: 402, height: 493)
         .background(scheme == .dark ? Color(white: 0.145) : Color(red: 0.982, green: 0.978, blue: 0.97))
         .tint(.coral)
-        .sheet(isPresented: $state.editingPhrases) { PhraseEditor(state: state) }
+        .sheet(item: $state.sheet) { sheet in
+            switch sheet {
+            case .phrases: PhraseEditor(state: state)
+            case .settings: ComillaSettings(state: state)
+            }
+        }
     }
 
     private var header: some View {
@@ -64,20 +71,7 @@ struct Dashboard: View {
 
     private var options: some View {
         Menu {
-            Button("Setup…") { state.showSetup(.camera) }.disabled(state.phase.active)
-            Button("Preview camera") { state.previewCamera() }
-                .disabled(state.phase.active || state.cameraBlocked)
-            Divider()
-            ForEach(state.shortcuts, id: \.key) { shortcut in
-                Toggle("Use \(shortcut.key.label) for dictation", isOn: binding(for: shortcut))
-                    .disabled(state.phase.active)
-            }
-            Divider()
-            Button("Camera settings…") { state.openSettings(.camera) }
-            Button("Accessibility settings…") { state.openSettings(.accessibility) }
-            Divider()
-            Button("About Comilla") { NSApp.orderFrontStandardAboutPanel(nil) }
-            Button("Quit Comilla") { NSApp.terminate(nil) }.keyboardShortcut("q")
+            ComillaOptions(state: state)
         } label: {
             Image(systemName: "ellipsis").font(.system(size: 14, weight: .bold))
                 .frame(width: 28, height: 28).contentShape(Rectangle())
@@ -95,7 +89,7 @@ struct Dashboard: View {
             }
             .frame(height: 44)
             Divider().padding(.leading, 30)
-            Button { state.editingPhrases = true } label: {
+            Button { state.show(.phrases) } label: {
                 HStack(spacing: 8) {
                     setting("text.quote", "Saved phrases")
                     Spacer()
@@ -118,7 +112,7 @@ struct Dashboard: View {
                         Button("Retry \(shortcut.key.label)") { state.setShortcut(shortcut, enabled: true) }
                             .controlSize(.small).help("Shortcut unavailable. Check other apps.")
                     } else {
-                        Toggle(shortcut.key.label, isOn: binding(for: shortcut))
+                        Toggle(shortcut.key.label, isOn: state.binding(for: shortcut))
                             .font(.system(size: 12, weight: .medium))
                             .toggleStyle(.switch).controlSize(.small)
                             .accessibilityLabel("Use \(shortcut.key.label) to start and stop dictation")
@@ -150,7 +144,7 @@ struct Dashboard: View {
                 .buttonStyle(.plain).help("Cancel and keep words already typed")
                 .accessibilityLabel("Cancel dictation")
             }
-            let action = primaryAction
+            let action = state.primaryAction()
             Button(action: action.perform) {
                 HStack(spacing: 9) {
                     if state.phase == .reading {
@@ -169,22 +163,40 @@ struct Dashboard: View {
             .disabled(state.phase == .reading)
         }
     }
+}
 
-    private var primaryAction: (title: String, icon: String?, perform: () -> Void) {
-        switch state.phase {
-        case .starting: return ("Cancel", "xmark", state.toggle)
-        case .recording: return (state.previewOnly ? "Stop preview" : "Stop dictation", "stop.fill", state.toggle)
-        case .reading: return ("Finishing…", nil, state.toggle)
-        default:
-            if !state.pending.isEmpty && state.hasAccess {
-                return ("Insert in a field…", "text.cursor", state.insertPending)
+/// Keep the same options in the window and in the Mac menu bar.
+struct ComillaOptions: View {
+    let state: Dictation
+    var inMenuBar = false
+
+    var body: some View {
+        let ready = !state.languages.isEmpty && state.setup == nil
+        if inMenuBar {
+            if ready {
+                let action = state.primaryAction(fromMenuBar: true)
+                Button(action.title, action: action.perform)
+                    .disabled(state.phase == .reading || state.sheet != nil)
             }
-            if state.cameraAccess != .authorized && state.pending.isEmpty {
-                return ("Set up camera", "video", { state.showSetup(.camera) })
+            Button("Open Comilla") { state.openWindow() }
+            if ready {
+                Button("Saved phrases…") { state.show(.phrases) }.disabled(!state.canConfigure)
             }
-            if !state.hasAccess { return ("Enable direct typing", "text.cursor", { state.showSetup(.typing) }) }
-            return ("Start dictation", nil, state.startFromWindow)
+            Divider()
         }
+        if ready {
+            Button("Settings…") { state.show(.settings) }
+                .keyboardShortcut(",").disabled(!state.canConfigure)
+            Button("Setup…") { state.showSetup(.camera) }.disabled(!state.canConfigure)
+            Button("Preview camera") {
+                if inMenuBar { state.openWindow() }
+                state.previewCamera()
+            }
+            .disabled(!state.canConfigure || state.cameraBlocked || !state.pending.isEmpty)
+            Divider()
+        }
+        Button("About Comilla") { NSApp.orderFrontStandardAboutPanel(nil) }
+        Button("Quit Comilla") { NSApp.terminate(nil) }.keyboardShortcut("q")
     }
 }
 

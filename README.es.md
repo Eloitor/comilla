@@ -36,7 +36,9 @@ Los botones y el dictado de esta versión están en inglés.
 4. Pulsa **Control P** o **⌘P**. Espera a que aparezca la imagen de tus labios. Mira a la cámara con buena luz. Vocaliza una frase corta en inglés, por ejemplo «See you tomorrow».
 5. Mantén el cursor en su sitio. Haz una pausa entre frases. Pulsa de nuevo el atajo para terminar. Espera a que aparezcan las últimas palabras. Comilla nunca pulsa Intro.
 
-Haz clic en las comillas de la barra de menús. Elige **… → Setup…** para repetir la configuración. Elige **… → Quit Comilla** para salir.
+Haz clic en las comillas de la barra de menús. En la versión 0.3.0, elige **… → Setup…** en la ventana para repetir la configuración.
+
+**Vista previa de 0.4.0.** Haz clic en un campo de texto y elige **Start dictation** en la barra de menús. Desde el mismo menú puedes parar el dictado, abrir Comilla y editar tus frases. En **Settings… → Advanced** puedes [importar un modelo de inglés compatible](docs/models.md#custom-english-model). El modelo predeterminado se instala con un clic.
 
 ## Frases guardadas
 

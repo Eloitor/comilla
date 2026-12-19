@@ -79,6 +79,10 @@ int main(int argc, char** argv) {
             lip::pack(argv[2], argv[3]);
             return 0;
         }
+        if (argc == 5 && std::string(argv[1]) == "--import") {
+            lip::pack(argv[2], argv[3], argv[4]);
+            return 0;
+        }
         if (argc != 2 && !(argc == 3 && std::string(argv[2]) == "--phrases")) return 2;
         lip::Model model(argv[1]);
         lip::Phrases phrases;

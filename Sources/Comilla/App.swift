@@ -61,7 +61,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         state.prepareSetup()
         state.changed = { [weak self] in self?.updateStatus() }
-        state.openWindow = { [weak self] in self?.showWindow() }
         state.chooseField = { [weak self] in
             self?.window.orderOut(nil)
             NSApp.deactivate()
@@ -106,11 +105,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if state.phase.active { state.cancel() }
     }
 
-    @objc private func statusClick() {
-        if state.phase == .recording { state.toggle() } else { showWindow() }
-    }
-
     private func present(_ content: some View) {
+        state.openWindow = { [weak self] in self?.showWindow() }
+        item.menu = NSHostingMenu(rootView: ComillaOptions(state: state, inMenuBar: true))
         let panel = NSHostingController(rootView: content)
         panel.safeAreaRegions = []
         panel.sizingOptions = [.preferredContentSize, .intrinsicContentSize]
@@ -131,9 +128,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func updateStatus() {
         dismissal?.cancel()
         item.button?.image = state.phase == .recording
-            ? NSImage(systemSymbolName: "stop.circle.fill", accessibilityDescription: "Stop dictation")
+            ? NSImage(systemSymbolName: "stop.circle.fill", accessibilityDescription: "Comilla is recording")
             : ComillaMark.menuIcon
-        item.button?.toolTip = "Comilla · \(state.status)"
+        let status = state.languages.isEmpty ? "Set up English" : state.status
+        item.button?.toolTip = "Comilla · \(status)"
+        item.button?.setAccessibilityHelp(status)
         guard state.setup == nil, state.phase != .idle, !(NSApp.isActive && window.isVisible) else {
             hud.orderOut(nil)
             return
@@ -153,13 +152,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
+    @objc private func settings() {
+        state.show(.settings)
+    }
+
     private func configureMenus() {
-        item.button?.target = self
-        item.button?.action = #selector(statusClick)
+        item.autosaveName = "Comilla"
+        item.button?.setAccessibilityLabel("Comilla")
         // The accessory app needs the standard Edit menu to handle keyboard shortcuts.
         let menu = NSMenu()
         let appMenu = NSMenu()
         appMenu.addItem(withTitle: "About Comilla", action: #selector(NSApp.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "Settings…", action: #selector(settings), keyEquivalent: ",").target = self
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Quit Comilla", action: #selector(NSApp.terminate(_:)), keyEquivalent: "q")
         menu.addItem(withTitle: "", action: nil, keyEquivalent: "").submenu = appMenu

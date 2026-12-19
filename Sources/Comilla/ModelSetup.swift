@@ -7,6 +7,8 @@ struct ModelSetup: View {
     @Environment(\.colorScheme) private var scheme
     @State private var download: Task<Void, Never>?
     @State private var progress = Progress(totalUnitCount: 100)
+    @State private var stage = ModelFiles.Stage.downloading
+    @State private var percent = 0
     @State private var error: String?
 
     private var light: Bool { scheme == .light }
@@ -22,21 +24,30 @@ struct ModelSetup: View {
             .frame(height: 154)
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             Spacer()
-            Text(download == nil ? "Set up English" : "Preparing English…")
+            Text(download == nil ? "Set up English" : stage.rawValue)
                 .font(.system(size: 24, weight: .semibold)).tracking(-0.55)
                 .accessibilityAddTraits(.isHeader)
-            Text(error ?? "Download the English lip-reading model once. After setup, Comilla works offline. Allow 3 GB of free space.")
+            Text(error ?? (download == nil
+                ? "One click downloads and installs the lip-reading model. You’ll need 3 GB free. Then you can work offline."
+                : "Comilla will open the next step automatically. Your camera stays off during setup."))
                 .font(.system(size: 14)).foregroundStyle(.secondary).lineSpacing(2)
                 .frame(maxWidth: 332).padding(.top, 8)
                 .fixedSize(horizontal: false, vertical: true)
             if download == nil {
                 Link("Model terms for research and private study",
-                     destination: URL(string: "https://github.com/mpc001/auto_avsr#license")!)
+                     destination: URL(string: "https://github.com/IgnacioNavarro/comilla/blob/main/docs/models.md")!)
                     .font(.system(size: 13)).padding(.top, 12)
             } else {
-                ProgressView(progress).progressViewStyle(.linear)
-                    .frame(maxWidth: 288).padding(.top, 16)
-                    .accessibilityLabel("English model download")
+                HStack(spacing: 10) {
+                    ProgressView(value: Double(percent), total: 100).progressViewStyle(.linear)
+                        .accessibilityLabel("English model installation")
+                    Text("\(percent)%").font(.callout.monospacedDigit())
+                        .frame(width: 42, alignment: .trailing).accessibilityHidden(true)
+                }
+                .frame(maxWidth: 288).padding(.top, 16)
+                .onReceive(progress.publisher(for: \.fractionCompleted).receive(on: DispatchQueue.main)) {
+                    percent = min(100, max(0, Int($0 * 100)))
+                }
             }
             Spacer()
             Button(action: startOrCancel) {
@@ -45,6 +56,7 @@ struct ModelSetup: View {
                     .frame(maxWidth: .infinity, minHeight: 46).contentShape(Capsule())
             }
             .buttonStyle(ActionStyle(recording: false))
+            .keyboardShortcut(download == nil ? .defaultAction : .cancelAction)
             Label("Camera off", systemImage: "video.slash")
                 .font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
                 .frame(height: 36)
@@ -62,11 +74,13 @@ struct ModelSetup: View {
             return
         }
         error = nil
+        percent = 0
+        stage = .downloading
         progress = Progress(totalUnitCount: 100)
         download = Task {
             defer { download = nil }
             do {
-                try await files.installEnglish(progress: progress)
+                try await files.installEnglish(progress: progress) { stage = $0 }
                 ready()
             } catch {
                 if !Task.isCancelled { self.error = error.localizedDescription }
