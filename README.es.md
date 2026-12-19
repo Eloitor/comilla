@@ -3,7 +3,7 @@
 <p align="center">
   <strong>Escribe con los labios en tu Mac.</strong><br>
   Dictado en inglés · Chip de Apple · macOS 26.2 o posterior · <a href="CHANGELOG.md">v0.3.0</a><br>
-  <a href="README.md">English</a> · <a href="#instalación">Instalación</a> · <a href="#primer-uso">Primer uso</a>
+  <a href="https://comilla.app/es">Probar la demo</a> · <a href="README.md">English</a> · <a href="#instalación">Instalación</a> · <a href="#primer-uso">Primer uso</a>
 </p>
 
 Haz clic en un campo de texto. Pulsa <kbd>Control</kbd> + <kbd>P</kbd> y vocaliza una frase en inglés sin hablar. Comilla lee tus labios con la cámara. Escribe las palabras poco a poco donde está el cursor. Pulsa las mismas teclas para terminar. Funciona sin micrófono, sin portapapeles y sin cuenta.
@@ -16,9 +16,9 @@ Haz clic en un campo de texto. Pulsa <kbd>Control</kbd> + <kbd>P</kbd> y vocaliz
 
 Necesitas un Mac con chip de Apple, macOS 26.2 o posterior y una cámara. Deja 3 GB libres. La primera descarga del modelo de inglés requiere conexión a Internet y ocupa alrededor de 1 GB. Lee las [condiciones del modelo](docs/models.md). Esta versión es para investigación y estudio privado.
 
-**[Compila Comilla desde el código fuente](#compilar-desde-el-código-fuente) para probar la versión 0.3.0.** La imagen de disco es una prueba local. Apple aún no la ha notarizado. Si [macOS no puede verificar la aplicación](https://support.apple.com/es-es/102445), compílala desde el código fuente o espera a que haya una versión notarizada.
+**[Descarga Comilla 0.3.0 para Mac](https://github.com/IgnacioNavarro/comilla/releases/download/v0.3.0/Comilla-0.3.0.dmg)** · [Verifica la descarga](SECURITY.md#verify-the-download) · [Compila desde el código fuente](#compilar-desde-el-código-fuente)
 
-Si ya tienes la imagen de disco, sigue estos pasos.
+La aplicación y la imagen de disco tienen una firma de Developer ID. Apple ha notarizado ambas.
 
 1. Guarda el texto pendiente. Sal de Comilla o de Silent Prompt si está abierto.
 2. Abre `Comilla-0.3.0.dmg`. Arrastra **Comilla** a **Aplicaciones**. Expulsa la imagen de disco.

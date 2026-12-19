@@ -46,13 +46,26 @@ cleanup() {
     rm -rf "$stage"
 }
 trap cleanup EXIT
+
+submit_and_staple() {
+    local upload=$1 target=$2
+    xcrun notarytool submit "$upload" --keychain-profile "$COMILLA_NOTARY_PROFILE" --wait
+    xcrun stapler staple "$target"
+    xcrun stapler validate "$target"
+}
+
+if "$notarize"; then
+    # Keep the ticket with the app after the user ejects the disk image.
+    ditto -c -k --keepParent "$app" "$stage/Comilla.app.zip"
+    submit_and_staple "$stage/Comilla.app.zip" "$app"
+    codesign --verify --deep --strict "$app"
+fi
 .venv/bin/dmgbuild -s Scripts/dmg.py Comilla "$stage/$image"
 if "$notarize"; then
     codesign --sign "$COMILLA_SIGNING_IDENTITY" --timestamp --identifier "$identifier.dmg" "$stage/$image"
-    xcrun notarytool submit "$stage/$image" --keychain-profile "$COMILLA_NOTARY_PROFILE" --wait
-    xcrun stapler staple "$stage/$image"
-    xcrun stapler validate "$stage/$image"
+    submit_and_staple "$stage/$image" "$stage/$image"
     codesign --verify --strict "$stage/$image"
+    spctl --assess --type open --context context:primary-signature "$stage/$image"
 else
     echo "This is a local preview. It has no Developer ID signature or notarization."
 fi
@@ -60,6 +73,9 @@ hdiutil verify -quiet "$stage/$image"
 mkdir "$volume"
 hdiutil attach -quiet -readonly -nobrowse -mountpoint "$volume" "$stage/$image"
 codesign --verify --deep --strict "$volume/Comilla.app"
+if "$notarize"; then
+    syspolicy_check distribution "$volume/Comilla.app"
+fi
 [[ "$(readlink "$volume/Applications")" == /Applications ]]
 [[ -s "$volume/.DS_Store" && -s "$volume/.background.tiff" ]]
 hdiutil detach -quiet "$volume"

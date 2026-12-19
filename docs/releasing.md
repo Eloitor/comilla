@@ -27,8 +27,8 @@ The local disk image uses ad hoc app signing. It gives the app no verified publi
 
 Use a [Developer ID Application](https://developer.apple.com/developer-id/) certificate and a saved `notarytool` keychain profile. Review Apple’s [signing guidance](https://developer.apple.com/forums/thread/128166), [camera entitlement](https://developer.apple.com/documentation/bundleresources/entitlements/com.apple.security.device.camera) and [notarization workflow](https://developer.apple.com/documentation/security/customizing-the-notarization-workflow). Store secrets outside the repository.
 
-1. Set `COMILLA_SIGNING_IDENTITY` to the full Developer ID Application identity. Set `COMILLA_NOTARY_PROFILE` to the profile name.
-2. Run **`Scripts/dmg.sh --notarize`** only when ready to submit the disk image to Apple. This signs the libraries, helper, app and image. It uses the hardened runtime for executable code. It waits for the notarization result and staples the ticket to the DMG.
-3. Check `xcrun stapler validate dist/Comilla-0.3.0.dmg`. Verify the checksum again after stapling.
+1. Run `security find-identity -v -p codesigning`. Check the team ID. Export `COMILLA_SIGNING_IDENTITY` with the full Developer ID Application name. Export `COMILLA_NOTARY_PROFILE` with the name of the Keychain profile for the same team.
+2. Run **`Scripts/dmg.sh --notarize`** when ready to submit the app and disk image to Apple. The script signs the libraries, helper and app with the hardened runtime. It submits a temporary app ZIP for notarization and staples the ticket to the app. It then builds, signs and notarizes the disk image. Only the disk image and its checksum go to `dist` in this step.
+3. Check `xcrun stapler validate dist/Comilla-0.3.0.dmg`. Verify the checksum after stapling. The script also checks Gatekeeper and runs `syspolicy_check distribution` on the app inside the mounted image.
 4. Test a downloaded copy on a clean Mac. Check Gatekeeper, the Finder layout, the Applications shortcut, model progress, cancellation, retry, camera access, direct typing and an upgrade. Test dictation offline after model setup.
-5. Update preview notices only after verification. Publish the matching tag, disk image, source archive and both checksums together. Include the [model terms](models.md) and [known limits](evaluation.md). Enable private security reports.
+5. Publish the matching tag, disk image, source archive and both checksums together. Include the [model terms](models.md) and [known limits](evaluation.md). Check that private security reports are enabled.

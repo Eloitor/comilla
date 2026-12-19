@@ -6,7 +6,7 @@
 <p align="center">
   <strong>Type with your lips on a Mac.</strong><br>
   English only · Apple silicon · macOS 26.2+ · <a href="CHANGELOG.md">v0.3.0</a><br>
-  <a href="README.es.md">Español</a> · <a href="#install">Install</a> · <a href="docs/guide.md">User guide</a> · <a href="docs/evaluation.md">Test results</a> · <a href="CONTRIBUTING.md">Contribute</a>
+  <a href="https://comilla.app/">Try the demo</a> · <a href="README.es.md">Español</a> · <a href="#install">Install</a> · <a href="docs/guide.md">User guide</a> · <a href="docs/evaluation.md">Test results</a> · <a href="CONTRIBUTING.md">Contribute</a>
 </p>
 
 Click a text field. Press <kbd>Ctrl</kbd> + <kbd>P</kbd> and mouth an English sentence. Comilla reads your lips with the camera. It types words at your cursor as the model settles on them. Press the same keys to stop. No microphone, clipboard or account required.
@@ -24,11 +24,11 @@ Click a text field. Press <kbd>Ctrl</kbd> + <kbd>P</kbd> and mouth an English se
 
 Use an Apple silicon Mac with macOS 26.2 or later and a camera. Allow 3 GB of free space. You need internet access once for the 1 GB English model. Read the [model terms](docs/models.md) before installation. This build is for research and private study.
 
-**[Build from source](#build-from-source) to try Comilla 0.3.0 today.** The disk image is a local preview. Apple has not notarized it. If [macOS cannot verify the app](https://support.apple.com/en-us/102445), use the source build or wait for a notarized release.
+**[Download Comilla 0.3.0 for Mac](https://github.com/IgnacioNavarro/comilla/releases/download/v0.3.0/Comilla-0.3.0.dmg)** · [Verify the download](SECURITY.md#verify-the-download) · [Build from source](#build-from-source)
 
-If you already have the disk image, follow these steps.
+The disk image and the app have Developer ID signatures and Apple notarization tickets.
 
-1. Quit any running copy of Comilla or Silent Prompt. Keep any unsent text first.
+1. Save any unsent text. Quit Comilla or Silent Prompt if it is open.
 2. Open `Comilla-0.3.0.dmg`. Drag **Comilla** to **Applications**. Eject the disk image.
 3. Open **Comilla** from **Applications**. Click **Download English · 1 GB**. Comilla checks the files and prepares the model on this Mac.
 
