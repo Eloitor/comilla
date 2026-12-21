@@ -8,14 +8,14 @@ If Comilla types in the wrong field, press the shortcut to stop. Quit it from th
 
 ## Verify the download
 
-Download the [disk image](https://github.com/IgnacioNavarro/comilla/releases/download/v0.3.0/Comilla-0.3.0.dmg) and [SHA-256 file](https://github.com/IgnacioNavarro/comilla/releases/download/v0.3.0/Comilla-0.3.0.dmg.sha256) into Downloads. Run these checks in Terminal.
+Download the [disk image](https://github.com/IgnacioNavarro/comilla/releases/download/v0.4.0/Comilla-0.4.0.dmg) and [SHA-256 file](https://github.com/IgnacioNavarro/comilla/releases/download/v0.4.0/Comilla-0.4.0.dmg.sha256) into Downloads. Run these checks in Terminal.
 
 ```sh
 cd ~/Downloads
-shasum -a 256 -c Comilla-0.3.0.dmg.sha256
-spctl --assess --type open --context context:primary-signature -vv Comilla-0.3.0.dmg
+shasum -a 256 -c Comilla-0.4.0.dmg.sha256
+spctl --assess --type open --context context:primary-signature -vv Comilla-0.4.0.dmg
 ```
 
-Look for `OK` and `source=Notarized Developer ID`. The app and disk image both carry Apple notarization tickets. If either check fails, stop. Download a fresh copy from the [release page](https://github.com/IgnacioNavarro/comilla/releases/tag/v0.3.0). Leave macOS security checks on.
+Look for `OK` and `source=Notarized Developer ID`. The app and disk image both carry Apple notarization tickets. If either check fails, stop. Download a fresh copy from the [release page](https://github.com/IgnacioNavarro/comilla/releases/tag/v0.4.0). Leave macOS security checks on.
 
 Review the build scripts before building from source. Source builds sign the app locally. Both installation paths check the model files before use. Source builds also check the pinned Python packages.

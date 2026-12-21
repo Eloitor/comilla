@@ -2,8 +2,8 @@
 <h1 align="center">Comilla</h1>
 <p align="center">
   <strong>Escribe con los labios en tu Mac.</strong><br>
-  Dictado en inglés · Chip de Apple · macOS 26.2 o posterior · <a href="CHANGELOG.md">v0.3.0</a><br>
-  <a href="https://comilla.app/es">Probar la demo</a> · <a href="README.md">English</a> · <a href="#instalación">Instalación</a> · <a href="#primer-uso">Primer uso</a>
+  Dictado en inglés · Chip de Apple · macOS 26.2 o posterior · <a href="CHANGELOG.md">v0.4.0</a><br>
+  <a href="https://comilla.app/es#demo">Ver la demo</a> · <a href="README.md">English</a> · <a href="#instalación">Instalación</a> · <a href="#primer-uso">Primer uso</a>
 </p>
 
 Haz clic en un campo de texto. Pulsa <kbd>Control</kbd> + <kbd>P</kbd> y vocaliza una frase en inglés sin hablar. Comilla lee tus labios con la cámara. Escribe las palabras poco a poco donde está el cursor. Pulsa las mismas teclas para terminar. Funciona sin micrófono, sin portapapeles y sin cuenta.
@@ -16,13 +16,13 @@ Haz clic en un campo de texto. Pulsa <kbd>Control</kbd> + <kbd>P</kbd> y vocaliz
 
 Necesitas un Mac con chip de Apple, macOS 26.2 o posterior y una cámara. Deja 3 GB libres. La primera descarga del modelo de inglés requiere conexión a Internet y ocupa alrededor de 1 GB. Lee las [condiciones del modelo](docs/models.md). Esta versión es para investigación y estudio privado.
 
-**[Descarga Comilla 0.3.0 para Mac](https://github.com/IgnacioNavarro/comilla/releases/download/v0.3.0/Comilla-0.3.0.dmg)** · [Verifica la descarga](SECURITY.md#verify-the-download) · [Compila desde el código fuente](#compilar-desde-el-código-fuente)
+**[Descarga Comilla 0.4.0 para Mac](https://github.com/IgnacioNavarro/comilla/releases/download/v0.4.0/Comilla-0.4.0.dmg)** · [Verifica la descarga](SECURITY.md#verify-the-download) · [Compila desde el código fuente](#compilar-desde-el-código-fuente)
 
 La aplicación y la imagen de disco tienen una firma de Developer ID. Apple ha notarizado ambas.
 
 1. Guarda el texto pendiente. Sal de Comilla o de Silent Prompt si está abierto.
-2. Abre `Comilla-0.3.0.dmg`. Arrastra **Comilla** a **Aplicaciones**. Expulsa la imagen de disco.
-3. Abre Comilla desde Aplicaciones. Pulsa **Download English · 1 GB**. Comilla verifica los archivos y prepara el modelo en tu Mac.
+2. Abre `Comilla-0.4.0.dmg`. Arrastra **Comilla** a **Aplicaciones**. Expulsa la imagen de disco.
+3. Abre Comilla desde Aplicaciones. Si te lo pide, pulsa **Download English · 1 GB**. Comilla verifica los archivos y prepara el modelo en tu Mac.
 
 **La descarga para Mac solo reconoce el inglés.** El español sigue en [fase beta](docs/models.md#spanish-beta). La precisión es baja. Solo puedes probarlo si compilas la aplicación con la opción `beta`.
 
@@ -36,9 +36,9 @@ Los botones y el dictado de esta versión están en inglés.
 4. Pulsa **Control P** o **⌘P**. Espera a que aparezca la imagen de tus labios. Mira a la cámara con buena luz. Vocaliza una frase corta en inglés, por ejemplo «See you tomorrow».
 5. Mantén el cursor en su sitio. Haz una pausa entre frases. Pulsa de nuevo el atajo para terminar. Espera a que aparezcan las últimas palabras. Comilla nunca pulsa Intro.
 
-Haz clic en las comillas de la barra de menús. En la versión 0.3.0, elige **… → Setup…** en la ventana para repetir la configuración.
+**Desde la barra de menús.** Haz clic en un campo de texto. Pulsa las comillas sonrientes y elige **Start dictation**. Desde el mismo menú puedes parar el dictado, editar tus frases o repetir la configuración con **Setup…**.
 
-**Vista previa de 0.4.0.** Haz clic en un campo de texto y elige **Start dictation** en la barra de menús. Desde el mismo menú puedes parar el dictado, abrir Comilla y editar tus frases. En **Settings… → Advanced** puedes [importar un modelo de inglés compatible](docs/models.md#custom-english-model). El modelo predeterminado se instala con un clic.
+Para [usar un modelo de inglés compatible](docs/models.md#custom-english-model), abre **Settings… → Advanced**. Ahí puedes volver al modelo predeterminado.
 
 ## Frases guardadas
 
@@ -48,7 +48,7 @@ Puedes guardar hasta 50 frases de 160 caracteres por idioma. Desactiva **Match o
 
 ## Si algo falla
 
-- **Accesibilidad ya está activada.** Tras una actualización, el permiso puede corresponder a la copia anterior. En Accesibilidad, selecciona solo la entrada antigua de Comilla o Silent Prompt. Pulsa **−**. Pulsa **+** y elige `~/Applications/Comilla.app`. Activa el interruptor. Vuelve a Comilla.
+- **Accesibilidad ya está activada.** Tras una actualización, el permiso puede corresponder a la copia anterior. En Accesibilidad, selecciona solo la entrada antigua de Comilla o Silent Prompt. Pulsa **−**. Pulsa **+**. Elige `/Applications/Comilla.app` si la instalaste desde el DMG o `~/Applications/Comilla.app` si la compilaste. Activa el interruptor. Vuelve a Comilla.
 - **Has cambiado de campo.** Detén el dictado. Selecciona el campo correcto. Pulsa **Insert** en la barra flotante. Si ya no aparece, elige **Insert in a field…** en Comilla. Solo se insertan las palabras pendientes.
 - **Necesitas imprimir o recuperar un comando.** Desactiva **⌘P** para imprimir. Desactiva **Ctrl P** para recuperar el historial del terminal. Puedes iniciar el dictado con el otro atajo o con **Start dictation**.
 - **Solo funciona la vista previa.** Comprueba los permisos. Prueba con un campo de texto normal. Algunos editores no permiten escribir de esta forma.
@@ -65,7 +65,7 @@ Scripts/install.sh
 open ~/Applications/Comilla.app
 ```
 
-Si has clonado el repositorio, abre Terminal en la raíz y omite el primer comando. Si usas `Comilla-0.3.0-source.zip`, cambia el primer comando por `cd ~/Downloads/Comilla-0.3.0`.
+Si has clonado el repositorio, abre Terminal en la raíz y omite el primer comando. Si usas `Comilla-0.4.0-source.zip`, cambia el primer comando por `cd ~/Downloads/Comilla-0.4.0`.
 
 El instalador descarga el modelo de inglés y firma la aplicación en el Mac. Para probar el español, ejecuta `Scripts/install.sh beta` en su lugar. Si Google Drive limita la descarga, consulta la [guía del modelo beta](docs/models.md#spanish-beta). Mantén una sola copia activa.
 

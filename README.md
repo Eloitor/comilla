@@ -5,8 +5,8 @@
 <h1 align="center">Comilla</h1>
 <p align="center">
   <strong>Type with your lips on a Mac.</strong><br>
-  English only · Apple silicon · macOS 26.2+ · <a href="CHANGELOG.md">v0.3.0</a><br>
-  <a href="https://comilla.app/">Try the demo</a> · <a href="README.es.md">Español</a> · <a href="#install">Install</a> · <a href="docs/guide.md">User guide</a> · <a href="docs/evaluation.md">Test results</a> · <a href="CONTRIBUTING.md">Contribute</a>
+  English only · Apple silicon · macOS 26.2+ · <a href="CHANGELOG.md">v0.4.0</a><br>
+  <a href="https://comilla.app/#demo">Watch the demo</a> · <a href="README.es.md">Español</a> · <a href="#install">Install</a> · <a href="docs/guide.md">User guide</a> · <a href="docs/evaluation.md">Test results</a> · <a href="CONTRIBUTING.md">Contribute</a>
 </p>
 
 Click a text field. Press <kbd>Ctrl</kbd> + <kbd>P</kbd> and mouth an English sentence. Comilla reads your lips with the camera. It types words at your cursor as the model settles on them. Press the same keys to stop. No microphone, clipboard or account required.
@@ -24,13 +24,13 @@ Click a text field. Press <kbd>Ctrl</kbd> + <kbd>P</kbd> and mouth an English se
 
 Use an Apple silicon Mac with macOS 26.2 or later and a camera. Allow 3 GB of free space. You need internet access once for the 1 GB English model. Read the [model terms](docs/models.md) before installation. This build is for research and private study.
 
-**[Download Comilla 0.3.0 for Mac](https://github.com/IgnacioNavarro/comilla/releases/download/v0.3.0/Comilla-0.3.0.dmg)** · [Verify the download](SECURITY.md#verify-the-download) · [Build from source](#build-from-source)
+**[Download Comilla 0.4.0 for Mac](https://github.com/IgnacioNavarro/comilla/releases/download/v0.4.0/Comilla-0.4.0.dmg)** · [Verify the download](SECURITY.md#verify-the-download) · [Build from source](#build-from-source)
 
 The disk image and the app have Developer ID signatures and Apple notarization tickets.
 
 1. Save any unsent text. Quit Comilla or Silent Prompt if it is open.
-2. Open `Comilla-0.3.0.dmg`. Drag **Comilla** to **Applications**. Eject the disk image.
-3. Open **Comilla** from **Applications**. Click **Download English · 1 GB**. Comilla checks the files and prepares the model on this Mac.
+2. Open `Comilla-0.4.0.dmg`. Drag **Comilla** to **Applications**. Eject the disk image.
+3. Open **Comilla** from **Applications**. If prompted, click **Download English · 1 GB**. Comilla checks the files and prepares the model on this Mac.
 
 The Mac download recognizes English only. [Spanish is a separate source beta](docs/models.md#spanish-beta). The [Spanish guide](README.es.md) also explains how to dictate in English.
 
@@ -42,9 +42,9 @@ The Mac download recognizes English only. [Spanish is a separate source beta](do
 4. Press **Ctrl P** or **⌘P**. Wait for the lip preview. Face the camera in good light. Mouth a short sentence such as “See you tomorrow.”
 5. Keep the cursor in place. Pause between sentences. Press the shortcut again and wait for the last words. Comilla never presses Return.
 
-Click the smiling quotes in the menu bar. In 0.3.0, choose **… → Setup…** in the window to repeat the guide.
+**From the menu bar.** Click a text field. Click the smiling quotes and choose **Start dictation**. Use the same menu to stop, edit saved phrases or open **Setup…** again.
 
-**0.4.0 preview.** Click a text field and choose **Start dictation** from the menu bar. Use the same menu to stop, open Comilla or edit saved phrases. **Settings… → Advanced** lets you [import a compatible English model](docs/models.md#custom-english-model). Standard setup still takes one click.
+To [use a compatible English model](docs/models.md#custom-english-model), open **Settings… → Advanced**. You can switch back to the default there.
 
 | If this happens | Try this |
 | --- | --- |
@@ -71,7 +71,7 @@ Scripts/install.sh
 open ~/Applications/Comilla.app
 ```
 
-If you cloned the repository, start in its root and skip the first command. For `Comilla-0.3.0-source.zip`, use `cd ~/Downloads/Comilla-0.3.0` as the first command.
+If you cloned the repository, start in its root and skip the first command. For `Comilla-0.4.0-source.zip`, use `cd ~/Downloads/Comilla-0.4.0` as the first command.
 
 The installer downloads and verifies English at build time. It signs the app locally. It backs up the old copy in your home Applications folder before replacing it. Keep only one active installation. [Update, restore or remove Comilla](docs/guide.md#update-or-remove-comilla).
 

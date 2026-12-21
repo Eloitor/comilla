@@ -15,10 +15,10 @@ Run `Scripts/dmg.sh` on an Apple silicon Mac with the [build tools](../README.md
 
 ```sh
 cd dist
-shasum -a 256 -c Comilla-0.3.0.dmg.sha256
-shasum -a 256 -c Comilla-0.3.0-source.zip.sha256
-hdiutil verify Comilla-0.3.0.dmg
-unzip -l Comilla-0.3.0-source.zip
+shasum -a 256 -c Comilla-0.4.0.dmg.sha256
+shasum -a 256 -c Comilla-0.4.0-source.zip.sha256
+hdiutil verify Comilla-0.4.0.dmg
+unzip -l Comilla-0.4.0-source.zip
 ```
 
 The local disk image uses ad hoc app signing. It gives the app no verified publisher identity. Keep this copy for testing.
@@ -29,6 +29,6 @@ Use a [Developer ID Application](https://developer.apple.com/developer-id/) cert
 
 1. Run `security find-identity -v -p codesigning`. Check the team ID. Export `COMILLA_SIGNING_IDENTITY` with the full Developer ID Application name. Export `COMILLA_NOTARY_PROFILE` with the name of the Keychain profile for the same team.
 2. Run **`Scripts/dmg.sh --notarize`** when ready to submit the app and disk image to Apple. The script signs the libraries, helper and app with the hardened runtime. It submits a temporary app ZIP for notarization and staples the ticket to the app. It then builds, signs and notarizes the disk image. Only the disk image and its checksum go to `dist` in this step.
-3. Check `xcrun stapler validate dist/Comilla-0.3.0.dmg`. Verify the checksum after stapling. The script also checks Gatekeeper and runs `syspolicy_check distribution` on the app inside the mounted image.
+3. Check `xcrun stapler validate dist/Comilla-0.4.0.dmg`. Verify the checksum after stapling. The script also checks Gatekeeper and runs `syspolicy_check distribution` on the app inside the mounted image.
 4. Test a downloaded copy on a clean Mac. Check Gatekeeper, the Finder layout, the Applications shortcut, model progress, cancellation, retry, camera access, direct typing and an upgrade. Test dictation offline after model setup.
 5. Publish the matching tag, disk image, source archive and both checksums together. Include the [model terms](models.md) and [known limits](evaluation.md). Check that private security reports are enabled.

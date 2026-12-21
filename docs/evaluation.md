@@ -1,6 +1,6 @@
 # Recognition checks
 
-These results come from earlier local builds. They are a record of small tests, not a benchmark for version 0.3.0. The video replay tests in [the contributor guide](../CONTRIBUTING.md) check both the text and the number of updates.
+These small tests used earlier local builds. The results describe those runs only. The video replay tests in [the contributor guide](../CONTRIBUTING.md) check both the text and the number of updates.
 
 The following checks used one Mac. These small samples do not predict accuracy for a new speaker. A muted video shows someone who spoke aloud. A silent clip shows someone who mouthed the words without sound.
 

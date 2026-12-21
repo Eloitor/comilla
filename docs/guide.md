@@ -2,7 +2,7 @@
 
 [Install Comilla](../README.md#install) · [Guía en español](../README.es.md) · [Model downloads](models.md)
 
-Click the smiling quotes in the Mac menu bar. In 0.4.0, choose **Open Comilla** for the window or **Settings…** for shortcuts, permissions and [advanced model options](models.md#custom-english-model). Choose **Setup…** to repeat the guide. In 0.3.0, the icon opens the window. Click **… → Setup…** there.
+Click the smiling quotes in the Mac menu bar. Choose **Open Comilla** for the window or **Settings…** for shortcuts, permissions and [advanced model options](models.md#custom-english-model). Choose **Setup…** to repeat the guide.
 
 If you cannot see the quotes, reopen Comilla from Applications. Check [System Settings → Menu Bar](https://support.apple.com/guide/mac-help/change-menu-bar-settings-mchlad96d366/mac).
 
@@ -59,7 +59,7 @@ Apple explains [Accessibility access](https://support.apple.com/guide/mac-help/a
 
 Leave both shortcuts on or turn either one off in **Shortcuts**. Disable **Ctrl P** to restore terminal history. Disable **⌘P** to restore Print. If registration fails, release the shortcut in the other app and click **Retry**.
 
-In 0.4.0, click the destination field first. Click the smiling quotes and choose **Start dictation**. To finish, choose **Stop dictation** from the same menu.
+Click the destination field first. Click the smiling quotes and choose **Start dictation**. To finish, choose **Stop dictation** from the same menu.
 
 From the Comilla window, click **Start dictation**. Click the destination field. Click **Start** in the floating bar. Click **Stop** to finish.
 
@@ -68,7 +68,7 @@ From the Comilla window, click **Start dictation**. Click the destination field.
 If focus changes, Comilla stops typing. It also checks the cursor in standard fields. Some editors do not support direct typing. Password fields and secure keyboard input block insertion.
 
 1. Stop dictation. Keep the untyped text in Comilla.
-2. Click the destination field. Click **Insert** in the floating bar. In 0.4.0, you can also choose **Insert in a field…** from the menu bar.
+2. Click the destination field. Click **Insert** in the floating bar. You can also choose **Insert in a field…** from the menu bar.
 3. If you start from the Comilla window, choose **Insert in a field…** first. Then click the field and **Insert** in the floating bar. Only the remaining words go into that field.
 
 Click **×** to discard pending words. Text that already reached the field stays there. The app ends a session after two minutes. It cancels if the camera disconnects or it cannot see a face for 12 seconds.
@@ -83,7 +83,7 @@ Each language has its own list of up to 50 phrases. Each phrase can have up to 1
 
 ## Update or remove Comilla
 
-Keep any unsent text. Choose **… → Quit Comilla**. Closing the window leaves the app in the menu bar.
+Keep any unsent text. Click the smiling quotes in the menu bar. Choose **Quit Comilla**. Closing the window leaves the app in the menu bar.
 
 - **Disk image update** — Open the new DMG. Drag the app into the same Applications folder. Eject the image. Launch the installed copy. Recheck permissions.
 - **Source update** — Run `Scripts/install.sh` from the new source folder. The installer checks the previous app and reuses matching model files. It prints a backup path inside `.build`. Move that backup to a safe place before you remove the build folder. Reopen Comilla and check both permissions.

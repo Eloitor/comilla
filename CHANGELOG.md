@@ -1,11 +1,13 @@
 # Changelog
 
-## 0.4.0 · Build 6 · Unreleased
+## [0.4.0](https://github.com/IgnacioNavarro/comilla/releases/tag/v0.4.0) · Build 6 · 2026-12-21
 
 - Start or stop dictation from the menu bar. Insert pending words in the selected field. Open saved phrases, setup and settings from the same menu.
 - Install English in one click. Check progress as Comilla downloads, verifies and prepares the model.
 - Choose a compatible English SafeTensors file in **Settings… → Advanced**. Return to the default without a new download.
 - Keep the English weights separate from the public installer. See the [model terms](docs/models.md).
+
+**Upgrade from 0.3.0.** Save any pending words. Quit Comilla and drag the new copy to the same Applications folder. Comilla reuses your installed English model. If direct typing stops, [reconnect this copy](docs/guide.md#the-switch-is-on-but-typing-is-off).
 
 ## [0.3.0](https://github.com/IgnacioNavarro/comilla/releases/tag/v0.3.0) · Build 5 · 2026-12-19
 
