@@ -61,6 +61,8 @@ Leave both shortcuts on or turn either one off in **Shortcuts**. Disable **Ctrl 
 
 Click the destination field first. Click the smiling quotes and choose **Start dictation**. To finish, choose **Stop dictation** from the same menu.
 
+**Ghostty on macOS.** Focus the terminal pane and press **Ctrl P**. Comilla sends Unicode keystrokes to the focused Ghostty surface. Keep the same pane active and check the command before pressing Return yourself. If you switch panes, stop dictation and start again in the intended pane. Avoid dictating at password prompts because a shell can hide input without enabling macOS secure input.
+
 From the Comilla window, click **Start dictation**. Click the destination field. Click **Start** in the floating bar. Click **Stop** to finish.
 
 ## If words stay in Comilla

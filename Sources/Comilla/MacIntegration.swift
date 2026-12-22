@@ -154,6 +154,8 @@ private nonisolated let hotKeyEventHandler: EventHandlerUPP = { _, event, userDa
 protocol TextElement: AnyObject {
     var processID: pid_t? { get }
     var isTerminalInput: Bool { get }
+    var bundleIdentifier: String? { get }
+    func typeInGhostty(_ text: String) -> Bool
     func string(_ attribute: String) -> String?
     func range(_ attribute: String) -> CFRange?
     func isSettable(_ attribute: String) -> Bool
@@ -163,6 +165,13 @@ protocol TextElement: AnyObject {
 }
 
 private extension TextElement {
+    // Ghostty 1.4 exposes a read-only selection. Exclude its search and settings fields.
+    var isGhosttySurface: Bool {
+        string(kAXRoleAttribute) == kAXTextAreaRole &&
+        bundleIdentifier == "com.mitchellh.ghostty" &&
+        string(kAXHelpAttribute) == "Terminal content area"
+    }
+
     var selectionRange: NSRange? {
         range(kAXSelectedTextRangeAttribute).map { NSRange(location: $0.location, length: $0.length) }
     }
@@ -172,13 +181,14 @@ private extension TextElement {
 ///
 /// `insert(_:)` writes only into that same field and can run once for each
 /// chunk of a dictation. In a document, check the caret after every write.
-/// A terminal owns its cursor and receives text through a hidden input.
+/// A terminal owns its cursor and receives keystrokes.
 /// Always check focus and secure input. Never write to the clipboard.
 /// The caller must check Accessibility permission and handle a `false` result.
 @MainActor
 final class TextTarget {
     private let element: any TextElement
     private let terminal: Bool
+    private let ghostty: Bool
     private let currentFocus: () -> (any TextElement)?
     private let secureInputEnabled: () -> Bool
     private let settleDelays: [Duration]
@@ -196,7 +206,8 @@ final class TextTarget {
         settleDelays: [Duration] = [.milliseconds(10), .milliseconds(20), .milliseconds(50), .milliseconds(120)]
     ) {
         self.element = element
-        terminal = element.isTerminalInput
+        ghostty = element.isGhosttySurface
+        terminal = ghostty || element.isTerminalInput
         self.currentFocus = currentFocus
         self.secureInputEnabled = secureInputEnabled
         self.settleDelays = settleDelays
@@ -235,10 +246,14 @@ final class TextTarget {
         guard !isStopped, !transcript.isEmpty,
               transcript.rangeOfCharacter(from: .controlCharacters) == nil, stillFocused()
         else { return false }
-        // xterm forwards the input, then resets its hidden text area.
-        // Its value and selection do not represent the terminal prompt.
+        // Terminal values and selections do not represent the prompt.
         let before = terminal ? nil : element.string(kAXValueAttribute)
         let text = Self.spaced(transcript, in: before, at: expectedSelection, after: lastTypedCharacter)
+        if ghostty {
+            guard element.typeInGhostty(text) else { return false }
+            lastTypedCharacter = text.last
+            return true
+        }
         // Do not fall back after a reported success: a late update could insert the text twice.
         if element.isSettable(kAXSelectedTextAttribute), element.set(kAXSelectedTextAttribute, string: text) {
             if terminal {
@@ -259,6 +274,7 @@ final class TextTarget {
 
     func isUsable(_ candidate: any TextElement) -> Bool {
         guard !secureInputEnabled(), !Self.isSecure(candidate) else { return false }
+        if ghostty { return candidate.isGhosttySurface }
         return candidate.isSettable(kAXSelectedTextAttribute) || (!terminal && canReplaceValue(of: candidate))
     }
 
@@ -422,6 +438,21 @@ final class AXTextElement: TextElement {
         return AXUIElementGetPid(element, &pid) == .success ? pid : nil
     }
 
+    var bundleIdentifier: String? {
+        guard let pid = processID else { return nil }
+        return NSRunningApplication(processIdentifier: pid)?.bundleIdentifier
+    }
+
+    func typeInGhostty(_ text: String) -> Bool {
+        guard let pid = processID, CGPreflightPostEventAccess(),
+              let events = Self.keyEvents(for: text, terminal: true),
+              NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
+              let focused = Self.focused(), isSameElement(as: focused),
+              !IsSecureEventInputEnabled() else { return false }
+        for event in events { event.postToPid(pid) }
+        return true
+    }
+
     var isTerminalInput: Bool {
         let classes = copyValue("AXDOMClassList") as? [String]
         return classes?.contains("xterm-helper-textarea") == true
@@ -467,7 +498,7 @@ final class AXTextElement: TextElement {
     private func insertWebText(_ text: String) -> Bool {
         guard let pid = processID, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
               CGPreflightPostEventAccess(), selectionRange != nil,
-              let events = Self.webEvents(for: text, terminal: isTerminalInput)
+              let events = Self.keyEvents(for: text, terminal: isTerminalInput)
         else { return false }
         for event in events { event.postToPid(pid) }
         return true
@@ -475,7 +506,7 @@ final class AXTextElement: TextElement {
 
     // Prepare the full group before posting any keys. A failure must not
     // leave a partial write in the field.
-    static func webEvents(for text: String, terminal: Bool) -> [CGEvent]? {
+    static func keyEvents(for text: String, terminal: Bool) -> [CGEvent]? {
         // Some apps read only the first 20 UTF-16 units of one event. Split
         // between characters so no event holds half of a character.
         // xterm treats a multi-character event as a composition update.
