@@ -89,7 +89,8 @@ final class HotKeyRegistration {
             modifiers,
             hotKeyID,
             GetApplicationEventTarget(),
-            OptionBits(0),
+            // Shared Carbon shortcuts can start both the release and the beta.
+            OptionBits(kEventHotKeyExclusive),
             &hotKeyRef
         )
         guard registerStatus == noErr else {
@@ -219,7 +220,8 @@ final class TextTarget {
     static func capture(in pid: pid_t) async -> TextTarget? {
         await capture {
             guard NSWorkspace.shared.frontmostApplication?.processIdentifier == pid else { return nil }
-            return AXTextElement.focused()
+            // Ask the intended process directly. System-wide focus can lag an app switch.
+            return AXTextElement.focused(in: AXUIElementCreateApplication(pid))
         }
     }
 
@@ -406,19 +408,6 @@ final class AXTextElement: TextElement {
         AXUIElementSetMessagingTimeout(element, 1.0)
     }
 
-    /// The focused element of the frontmost app.
-    static func focused() -> AXTextElement? {
-        let systemWide = AXUIElementCreateSystemWide()
-        AXUIElementSetMessagingTimeout(systemWide, 1.0)
-        // The system-wide query can fail with kAXErrorCannotComplete. Then ask
-        // the frontmost app directly.
-        if let app = copyElement(systemWide, kAXFocusedApplicationAttribute) {
-            return focused(in: app)
-        }
-        guard let pid = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return nil }
-        return focused(in: AXUIElementCreateApplication(pid))
-    }
-
     /// The focused element inside one app.
     static func focused(in app: AXUIElement) -> AXTextElement? {
         let application = AXTextElement(app)
@@ -447,7 +436,7 @@ final class AXTextElement: TextElement {
         guard let pid = processID, CGPreflightPostEventAccess(),
               let events = Self.keyEvents(for: text, terminal: true),
               NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
-              let focused = Self.focused(), isSameElement(as: focused),
+              let focused = Self.focused(in: AXUIElementCreateApplication(pid)), isSameElement(as: focused),
               !IsSecureEventInputEnabled() else { return false }
         for event in events { event.postToPid(pid) }
         return true

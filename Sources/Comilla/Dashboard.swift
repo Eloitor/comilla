@@ -44,7 +44,8 @@ struct Dashboard: View {
     }
 
     private var header: some View {
-        Text("Comilla")
+        Text(state.languages.contains(.spanish) ? "Comilla Beta" : "Comilla")
+            .help("\(Bundle.main.bundlePath)\nCamera: \(state.cameraAccess == .authorized ? "allowed" : "unavailable")\nDirect typing: \(state.hasAccess ? "allowed" : "unavailable")")
             .font(.system(size: 14, weight: .semibold))
             .frame(maxWidth: .infinity).frame(height: 38)
             .overlay(alignment: .leading) {
@@ -110,7 +111,7 @@ struct Dashboard: View {
                 ForEach(state.shortcuts, id: \.key) { shortcut in
                     if shortcut.conflict {
                         Button("Retry \(shortcut.key.label)") { state.setShortcut(shortcut, enabled: true) }
-                            .controlSize(.small).help("Shortcut unavailable. Check other apps.")
+                            .controlSize(.small).help("Quit other copies of Comilla or release the shortcut in the other app, then retry.")
                     } else {
                         Toggle(shortcut.key.label, isOn: state.binding(for: shortcut))
                             .font(.system(size: 12, weight: .medium))

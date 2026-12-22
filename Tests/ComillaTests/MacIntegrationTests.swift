@@ -65,6 +65,17 @@ struct ShortcutTests {
         state.cancel()
     }
 
+    @Test func shortcutReportsConflictAndCanRetryAfterRelease() throws {
+        let first = Shortcut(.control)
+        let second = Shortcut(.control)
+        try first.register {}
+        #expect(throws: ShortcutError.self) { try second.register {} }
+        #expect(second.conflict && !second.isRegistered)
+        first.unregister()
+        try second.register {}
+        #expect(second.isRegistered && !second.conflict)
+    }
+
     @Test func registerAndUnregisterToggleState() throws {
         let shortcut = Shortcut()
         #expect(!shortcut.isRegistered)
