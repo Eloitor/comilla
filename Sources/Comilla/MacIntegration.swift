@@ -447,7 +447,8 @@ final class AXTextElement: TextElement {
         guard let pid = processID, CGPreflightPostEventAccess(),
               let events = Self.keyEvents(for: text, terminal: true),
               NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
-              let focused = Self.focused(), isSameElement(as: focused),
+              let focused = Self.focused(in: AXUIElementCreateApplication(pid)),
+              isSameElement(as: focused),
               !IsSecureEventInputEnabled() else { return false }
         for event in events { event.postToPid(pid) }
         return true
