@@ -61,6 +61,8 @@ Leave both shortcuts on or turn either one off in **Shortcuts**. Disable **Ctrl 
 
 Click the destination field first. Click the smiling quotes and choose **Start dictation**. To finish, choose **Stop dictation** from the same menu.
 
+**In a terminal.** Comilla types into Orca and Ghostty prompts. Keep the same pane active. Check the command, then press Return yourself. If you switch panes, stop dictation and start again in the new pane. Do not dictate at a password prompt. A shell can hide input without turning on secure keyboard input.
+
 From the Comilla window, click **Start dictation**. Click the destination field. Click **Start** in the floating bar. Click **Stop** to finish.
 
 ## If words stay in Comilla

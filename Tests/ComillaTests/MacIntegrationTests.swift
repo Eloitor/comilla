@@ -238,9 +238,9 @@ private func makeTarget(
 @MainActor
 struct TextTargetTests {
     @Test(arguments: [false, true])
-    func webEventsKeepWordsAndAccentsInOrder(terminal: Bool) throws {
+    func keyEventsKeepWordsAndAccentsInOrder(terminal: Bool) throws {
         let text = "¿Qué tal? ¡Estoy aquí! Mañana."
-        let events = try #require(AXTextElement.webEvents(for: text, terminal: terminal))
+        let events = try #require(AXTextElement.keyEvents(for: text, terminal: terminal))
         let pieces = terminal ? text.map(String.init) : [String(text.prefix(20)), String(text.dropFirst(20))]
         try #require(events.count == pieces.count * 2)
         for (index, event) in events.enumerated() {
