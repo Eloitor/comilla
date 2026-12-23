@@ -4,10 +4,12 @@ import Testing
 
 // Opt in with COMILLA_GHOSTTY_TESTS=1 swift test --filter ghosttyIntegration.
 // A fresh Ghostty process runs a raw byte reader instead of an interactive shell.
+// Full-screen apps can turn on the Kitty keyboard protocol. Flags 0 leave it off.
 // Never send text to an existing Ghostty process or request Accessibility access.
 @MainActor
-@Test(.enabled(if: ProcessInfo.processInfo.environment["COMILLA_GHOSTTY_TESTS"] == "1"))
-func ghosttyIntegration() async throws {
+@Test(.enabled(if: ProcessInfo.processInfo.environment["COMILLA_GHOSTTY_TESTS"] == "1"),
+      .serialized, arguments: [0, 1, 7])
+func ghosttyIntegration(keyboardFlags: Int) async throws {
     try #require(AXIsProcessTrusted() && CGPreflightPostEventAccess())
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
@@ -16,6 +18,7 @@ func ghosttyIntegration() async throws {
     let reader = """
     import os, sys, tty
     tty.setraw(0)
+    os.write(1, b'\\x1b[>' + sys.argv[2].encode() + b'u')
     with open(sys.argv[1], 'xb', buffering=0) as out:
         while True:
             data = os.read(0, 256)
@@ -27,7 +30,7 @@ func ghosttyIntegration() async throws {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: "/Applications/Ghostty.app/Contents/MacOS/ghostty")
     process.arguments = ["--config-default-files=false", "--window-save-state=never",
-                         "-e", "/usr/bin/python3", script.path, output.path]
+                         "-e", "/usr/bin/python3", script.path, output.path, String(keyboardFlags)]
     process.standardError = FileHandle.nullDevice
     try process.run()
     defer { if process.isRunning { process.terminate() } }
@@ -44,12 +47,14 @@ func ghosttyIntegration() async throws {
         try await Task.sleep(for: .milliseconds(50))
     }
     let field = try #require(AXTextElement.focused(in: AXUIElementCreateApplication(pid)))
-    try #require(field.processID == pid && field.bundleIdentifier == "com.mitchellh.ghostty")
+    #expect(field.isTerminalInput)
     let target = try #require(await TextTarget.capture(in: pid))
     try #require(process.isRunning)
     try #require(await target.insert("Buenos"))
     try #require(await target.insert("días"))
     #expect(!(await target.insert("\r")))
     try await Task.sleep(for: .milliseconds(500))
-    #expect(try Data(contentsOf: output) == Data("Buenos días".utf8))
+    // Flag 2 also reports each key release. Compare only the typed text.
+    let received = String(decoding: try Data(contentsOf: output), as: UTF8.self)
+    #expect(received.replacing(/\x1b\[[0-9;:]*:3u/, with: "") == "Buenos días")
 }

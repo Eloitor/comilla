@@ -154,8 +154,6 @@ private nonisolated let hotKeyEventHandler: EventHandlerUPP = { _, event, userDa
 protocol TextElement: AnyObject {
     var processID: pid_t? { get }
     var isTerminalInput: Bool { get }
-    var bundleIdentifier: String? { get }
-    func typeInGhostty(_ text: String) -> Bool
     func string(_ attribute: String) -> String?
     func range(_ attribute: String) -> CFRange?
     func isSettable(_ attribute: String) -> Bool
@@ -165,13 +163,6 @@ protocol TextElement: AnyObject {
 }
 
 private extension TextElement {
-    // Ghostty 1.4 exposes a read-only selection. Exclude its search and settings fields.
-    var isGhosttySurface: Bool {
-        string(kAXRoleAttribute) == kAXTextAreaRole &&
-        bundleIdentifier == "com.mitchellh.ghostty" &&
-        string(kAXHelpAttribute) == "Terminal content area"
-    }
-
     var selectionRange: NSRange? {
         range(kAXSelectedTextRangeAttribute).map { NSRange(location: $0.location, length: $0.length) }
     }
@@ -188,7 +179,6 @@ private extension TextElement {
 final class TextTarget {
     private let element: any TextElement
     private let terminal: Bool
-    private let ghostty: Bool
     private let currentFocus: () -> (any TextElement)?
     private let secureInputEnabled: () -> Bool
     private let settleDelays: [Duration]
@@ -206,8 +196,7 @@ final class TextTarget {
         settleDelays: [Duration] = [.milliseconds(10), .milliseconds(20), .milliseconds(50), .milliseconds(120)]
     ) {
         self.element = element
-        ghostty = element.isGhosttySurface
-        terminal = ghostty || element.isTerminalInput
+        terminal = element.isTerminalInput
         self.currentFocus = currentFocus
         self.secureInputEnabled = secureInputEnabled
         self.settleDelays = settleDelays
@@ -246,14 +235,9 @@ final class TextTarget {
         guard !isStopped, !transcript.isEmpty,
               transcript.rangeOfCharacter(from: .controlCharacters) == nil, stillFocused()
         else { return false }
-        // Terminal values and selections do not represent the prompt.
+        // A terminal's value and selection do not represent its prompt.
         let before = terminal ? nil : element.string(kAXValueAttribute)
         let text = Self.spaced(transcript, in: before, at: expectedSelection, after: lastTypedCharacter)
-        if ghostty {
-            guard element.typeInGhostty(text) else { return false }
-            lastTypedCharacter = text.last
-            return true
-        }
         // Do not fall back after a reported success: a late update could insert the text twice.
         if element.isSettable(kAXSelectedTextAttribute), element.set(kAXSelectedTextAttribute, string: text) {
             if terminal {
@@ -274,7 +258,6 @@ final class TextTarget {
 
     func isUsable(_ candidate: any TextElement) -> Bool {
         guard !secureInputEnabled(), !Self.isSecure(candidate) else { return false }
-        if ghostty { return candidate.isGhosttySurface }
         return candidate.isSettable(kAXSelectedTextAttribute) || (!terminal && canReplaceValue(of: candidate))
     }
 
@@ -438,25 +421,19 @@ final class AXTextElement: TextElement {
         return AXUIElementGetPid(element, &pid) == .success ? pid : nil
     }
 
-    var bundleIdentifier: String? {
-        guard let pid = processID else { return nil }
-        return NSRunningApplication(processIdentifier: pid)?.bundleIdentifier
-    }
-
-    func typeInGhostty(_ text: String) -> Bool {
-        guard let pid = processID, CGPreflightPostEventAccess(),
-              let events = Self.keyEvents(for: text, terminal: true),
-              NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
-              let focused = Self.focused(in: AXUIElementCreateApplication(pid)),
-              isSameElement(as: focused),
-              !IsSecureEventInputEnabled() else { return false }
-        for event in events { event.postToPid(pid) }
-        return true
-    }
-
     var isTerminalInput: Bool {
+        if isGhosttySurface { return true }
         let classes = copyValue("AXDOMClassList") as? [String]
         return classes?.contains("xterm-helper-textarea") == true
+    }
+
+    // Ghostty accepts keystrokes but reports a read-only selection. Check its
+    // identity, because a read-only document looks the same. The help text
+    // excludes its search and settings fields.
+    private var isGhosttySurface: Bool {
+        guard string(kAXHelpAttribute) == "Terminal content area",
+              string(kAXRoleAttribute) == kAXTextAreaRole, let pid = processID else { return false }
+        return NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == "com.mitchellh.ghostty"
     }
 
     func string(_ attribute: String) -> String? {
@@ -474,14 +451,15 @@ final class AXTextElement: TextElement {
     }
 
     func isSettable(_ attribute: String) -> Bool {
+        if attribute == kAXSelectedTextAttribute, isGhosttySurface { return true }
         var settable = DarwinBoolean(false)
         return AXUIElementIsAttributeSettable(element, attribute as CFString, &settable) == .success
             && settable.boolValue
     }
 
     func set(_ attribute: String, string: String) -> Bool {
-        if attribute == kAXSelectedTextAttribute, isWebEditor {
-            return insertWebText(string)
+        if attribute == kAXSelectedTextAttribute, isWebEditor || isGhosttySurface {
+            return typeText(string)
         }
         return AXUIElementSetAttributeValue(element, attribute as CFString, string as CFString) == .success
     }
@@ -496,7 +474,7 @@ final class AXTextElement: TextElement {
 
     // WebKit can acknowledge AXSelectedText and leave the field unchanged.
     // Deliver Unicode directly to the original app without modifiers.
-    private func insertWebText(_ text: String) -> Bool {
+    private func typeText(_ text: String) -> Bool {
         guard let pid = processID, NSWorkspace.shared.frontmostApplication?.processIdentifier == pid,
               CGPreflightPostEventAccess(), selectionRange != nil,
               let events = Self.keyEvents(for: text, terminal: isTerminalInput)

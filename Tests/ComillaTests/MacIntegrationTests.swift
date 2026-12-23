@@ -156,11 +156,6 @@ private final class FakeElement: TextElement {
     var writes: [String] = []
     var isTerminalInput = false
     var terminalText = ""
-    var bundleIdentifier: String?
-    func typeInGhostty(_ text: String) -> Bool {
-        terminalText += text
-        return true
-    }
     let processID: pid_t? = 42
 
     init(value: String = "", selection: CFRange? = nil) {
@@ -258,37 +253,6 @@ struct TextTargetTests {
                                            unicodeString: &units)
             #expect(String(decoding: units.prefix(count), as: UTF16.self) == pieces[index / 2])
         }
-    }
-
-    @Test func ghosttyTypesIntoOnlyTheCapturedSurface() async throws {
-        let field = FakeElement(value: "scrollback")
-        field.settable = []
-        field.selection = nil
-        field.attributes[kAXRoleAttribute] = kAXTextAreaRole
-        field.attributes[kAXHelpAttribute] = "Terminal content area"
-        var focus = field
-        var secure = false
-        func capture() async -> TextTarget? {
-            await TextTarget.capture(secureInputEnabled: { secure }) { focus }
-        }
-        #expect(await capture() == nil)
-        field.bundleIdentifier = "com.mitchellh.ghostty"
-        let target = try #require(await capture())
-        #expect(await target.insert("Buenos"))
-        #expect(await target.insert("días"))
-        #expect(!(await target.insert("run\r")))
-        #expect(!(await target.insert("run\n")))
-        secure = true
-        #expect(!(await target.insert("secret")))
-        secure = false
-        focus = FakeElement()
-        #expect(!(await target.insert("other pane")))
-        focus = field
-        field.attributes[kAXHelpAttribute] = nil
-        #expect(await capture() == nil)
-        #expect(!(await target.insert("other area")))
-        #expect(field.terminalText == "Buenos días")
-        #expect(field.writes.isEmpty)
     }
 
     @Test func terminalKeepsReceivingWordsWhenItsHiddenCaretResets() async {
